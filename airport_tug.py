@@ -65,13 +65,21 @@ let tug = {
 let hookConnected = false;
 let attachedPlane = null;
 let gameStarted = true;
+let parkingMessage = "";
+let messageTimer = 0;
+let parkedCount = 0;
 
 const keys = {};
 
 const planes = [
-    {x: 270, y: 440, size: "s", color: "#38bdf8", scale: 0.7, angle: 0},
-    {x: 680, y: 440, size: "m", color: "#f472b6", scale: 1, angle: 0},
-    {x: 460, y: 360, size: "l", color: "#a3e635", scale: 1.3, angle: 0}
+    {x: 270, y: 440, size: "s", color: "#38bdf8", scale: 0.7, angle: 0, parked: false},
+    {x: 680, y: 440, size: "m", color: "#f472b6", scale: 1, angle: 0, parked: false},
+    {x: 460, y: 360, size: "l", color: "#a3e635", scale: 1.3, angle: 0, parked: false}
+];
+
+const parkingZones = [
+    {x: 180, y: 405, name: "GATE A"},
+    {x: 690, y: 405, name: "GATE B"}
 ];
 
 document.addEventListener("keydown", function(e) {
@@ -122,10 +130,18 @@ function drawAirport() {
     drawGate(180, 185, "GATE A");
     drawGate(630, 185, "GATE B");
 
-    ctx.strokeStyle = "#e2e8f0";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(120, 340, 180, 125);
-    ctx.strokeRect(600, 340, 180, 125);
+    // Aircraft parking zones
+    parkingZones.forEach(zone => {
+        ctx.strokeStyle = "#4ade80";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([10, 6]);
+        ctx.strokeRect(zone.x - 75, zone.y - 55, 150, 110);
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "#4ade80";
+        ctx.font = "bold 14px Arial";
+        ctx.fillText(zone.name + " PARKING", zone.x - 58, zone.y + 70);
+    });
 }
 
 function drawGate(x, y, label) {
@@ -163,8 +179,13 @@ function drawPlane(plane) {
     ctx.fill();
 
     ctx.fillRect(-42, -20, 13, 40);
-
     ctx.restore();
+
+    if (plane.parked) {
+        ctx.fillStyle = "#4ade80";
+        ctx.font = "bold 14px Arial";
+        ctx.fillText("PARKED", plane.x - 25, plane.y - 35);
+    }
 }
 
 function drawTug() {
@@ -214,7 +235,7 @@ function findNearbyPlane() {
     const hook = getHookPosition();
 
     for (const plane of planes) {
-        if (plane === attachedPlane) continue;
+        if (plane === attachedPlane || plane.parked) continue;
 
         const dx = plane.x - hook.x;
         const dy = plane.y - hook.y;
@@ -229,24 +250,30 @@ function findNearbyPlane() {
 
 function toggleAircraftAttachment() {
     if (attachedPlane) {
+        tryParkAircraft();
         attachedPlane = null;
         return;
     }
 
-    if (!hookConnected) return;
+    if (!hookConnected) {
+        showMessage("Connect the tow hook first!");
+        return;
+    }
 
     const nearby = findNearbyPlane();
 
     if (nearby) {
         attachedPlane = nearby;
         attachedPlane.angle = tug.angle;
+        showMessage("Aircraft attached!");
+    } else {
+        showMessage("Move closer to an aircraft!");
     }
 }
 
 function updateAttachedPlane(dt) {
     if (!attachedPlane) return;
 
-    // Aircraft follows behind the tug with a smooth movement.
     const targetX = tug.x - Math.cos(tug.angle) * 105;
     const targetY = tug.y - Math.sin(tug.angle) * 105;
 
@@ -255,19 +282,44 @@ function updateAttachedPlane(dt) {
     attachedPlane.x += (targetX - attachedPlane.x) * followSpeed;
     attachedPlane.y += (targetY - attachedPlane.y) * followSpeed;
 
-    // Smoothly rotate the aircraft to follow the tug.
-    let angleDifference = tug.angle - attachedPlane.angle;
+    let difference = tug.angle - attachedPlane.angle;
 
-    while (angleDifference > Math.PI) angleDifference -= Math.PI * 2;
-    while (angleDifference < -Math.PI) angleDifference += Math.PI * 2;
+    while (difference > Math.PI) difference -= Math.PI * 2;
+    while (difference < -Math.PI) difference += Math.PI * 2;
 
-    attachedPlane.angle += angleDifference * followSpeed;
+    attachedPlane.angle += difference * followSpeed;
+}
+
+function tryParkAircraft() {
+    if (!attachedPlane) return;
+
+    for (const zone of parkingZones) {
+        const dx = attachedPlane.x - zone.x;
+        const dy = attachedPlane.y - zone.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance < 75) {
+            attachedPlane.x = zone.x;
+            attachedPlane.y = zone.y;
+            attachedPlane.parked = true;
+            parkedCount++;
+
+            showMessage("Aircraft parked successfully at " + zone.name + "!");
+            return;
+        }
+    }
+
+    showMessage("Aircraft not inside a parking zone!");
+}
+
+function showMessage(message) {
+    parkingMessage = message;
+    messageTimer = 3;
 }
 
 function updateTug(dt) {
     const acceleration = attachedPlane ? 120 : 230;
     const maxSpeed = attachedPlane ? 85 : 165;
-    const reverseSpeed = -60;
 
     if (keys["arrowup"] || keys["w"]) {
         tug.speed += acceleration * dt;
@@ -277,14 +329,9 @@ function updateTug(dt) {
         tug.speed *= Math.pow(0.04, dt);
     }
 
-    tug.speed = Math.max(
-        reverseSpeed,
-        Math.min(maxSpeed, tug.speed)
-    );
+    tug.speed = Math.max(-60, Math.min(maxSpeed, tug.speed));
 
-    if (keys[" "]) {
-        tug.speed *= Math.pow(0.01, dt);
-    }
+    if (keys[" "]) tug.speed *= Math.pow(0.01, dt);
 
     if (Math.abs(tug.speed) > 2) {
         const direction = tug.speed >= 0 ? 1 : -1;
@@ -306,11 +353,15 @@ function updateTug(dt) {
     tug.y = Math.max(160, Math.min(510, tug.y));
 
     updateAttachedPlane(dt);
+
+    if (messageTimer > 0) {
+        messageTimer -= dt;
+    }
 }
 
 function drawHUD() {
     ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-    ctx.fillRect(15, 15, 270, 125);
+    ctx.fillRect(15, 15, 285, 145);
 
     ctx.font = "15px Arial";
     ctx.fillStyle = "white";
@@ -320,24 +371,27 @@ function drawHUD() {
     ctx.fillText("Tow Hook: " + (hookConnected ? "CONNECTED" : "DISCONNECTED"), 28, 65);
 
     ctx.fillStyle = attachedPlane ? "#4ade80" : "#cbd5e1";
-    ctx.fillText(
-        "Aircraft: " + (attachedPlane ? "TOWING" : "NOT ATTACHED"),
-        28, 90
-    );
+    ctx.fillText("Aircraft: " + (attachedPlane ? "TOWING" : "NOT ATTACHED"), 28, 90);
+
+    ctx.fillStyle = "#4ade80";
+    ctx.fillText("Parked Aircraft: " + parkedCount + " / 3", 28, 115);
 
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "13px Arial";
-    ctx.fillText("H: Hook | E: Attach / Detach", 28, 115);
+    ctx.fillText("H: Hook | E: Attach / Detach", 28, 140);
 
-    if (attachedPlane) {
+    if (parkingMessage && messageTimer > 0) {
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(270, 15, 550, 40);
+
         ctx.fillStyle = "#4ade80";
-        ctx.fillText("TOWING MODE: SLOW SPEED", 28, 132);
+        ctx.font = "bold 17px Arial";
+        ctx.fillText(parkingMessage, 285, 41);
     }
 }
 
 function draw() {
     drawAirport();
-
     planes.forEach(drawPlane);
     drawTug();
     drawHUD();
@@ -374,18 +428,24 @@ function resetGame() {
 
     hookConnected = false;
     attachedPlane = null;
+    parkedCount = 0;
+    parkingMessage = "";
+    messageTimer = 0;
 
     planes[0].x = 270;
     planes[0].y = 440;
     planes[0].angle = 0;
+    planes[0].parked = false;
 
     planes[1].x = 680;
     planes[1].y = 440;
     planes[1].angle = 0;
+    planes[1].parked = false;
 
     planes[2].x = 460;
     planes[2].y = 360;
     planes[2].angle = 0;
+    planes[2].parked = false;
 
     gameStarted = true;
 }
