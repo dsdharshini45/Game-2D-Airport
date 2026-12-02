@@ -7,99 +7,155 @@ HTML = r"""
 <!DOCTYPE html>
 <html>
 <head>
+<meta charset="UTF-8">
 <title>G0774 Airport Tug</title>
 <style>
 * { box-sizing: border-box; }
 body {
     margin: 0;
-    background: #07111f;
+    background: #101827;
     color: white;
     font-family: Arial, sans-serif;
     text-align: center;
 }
-h2 { margin: 12px; }
+h1 { margin: 12px 0 5px; color: #60a5fa; }
+p { margin: 5px; color: #cbd5e1; }
 canvas {
     display: block;
-    margin: 10px auto;
-    width: min(960px, 98vw);
-    border: 3px solid #334155;
+    margin: 12px auto;
+    max-width: 96%;
+    background: #64748b;
+    border: 3px solid #94a3b8;
     border-radius: 10px;
 }
-.controls { color: #cbd5e1; margin: 10px; }
 button {
-    padding: 10px 20px;
+    padding: 10px 22px;
     margin: 5px;
     border: 0;
-    border-radius: 6px;
+    border-radius: 7px;
     background: #2563eb;
     color: white;
+    font-size: 15px;
     cursor: pointer;
 }
+button:hover { background: #1d4ed8; }
+#status { color: #facc15; font-weight: bold; }
 </style>
 </head>
 <body>
 
-<h2>G0774 – Airport Tug</h2>
+<h1>G0774 Airport Tug</h1>
+<p>WASD / Arrow Keys: Move | H: Tow Hook | E: Attach / Park | Space: Brake</p>
+<p id="status">Level 1 - Ready</p>
+
 <canvas id="game" width="960" height="540"></canvas>
 
-<div class="controls">
-    WASD / Arrow Keys: Move |
-    H: Tow Hook |
-    E: Attach / Detach Aircraft
-</div>
-
-<button onclick="startGame()">Start</button>
-<button onclick="resetGame()">Restart</button>
+<button onclick="startGame()">Start / Resume</button>
+<button onclick="resetGame()">Restart Game</button>
 
 <script>
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
+const statusText = document.getElementById("status");
 
-let tug = {
-    x: 480,
-    y: 460,
-    angle: -Math.PI / 2,
-    speed: 0
-};
-
-let hookConnected = false;
-let attachedPlane = null;
-let gameStarted = true;
+const levelTargets = [1, 1, 2, 2, 3];
+const levelTimes = [90, 100, 110, 120, 130];
 
 let currentLevel = 1;
 let parkedCount = 0;
-let levelMessage = "";
-let messageTimer = 0;
-let gameCompleted = false;
+let timeLeft = 90;
+let gameStarted = true;
 let gameOver = false;
-
-const levelTargets = [1, 2, 2, 3, 3];
-const levelTimeLimits = [90, 100, 110, 120, 130];
-let remainingTime = levelTimeLimits[0];
+let gameCompleted = false;
+let lastTime = 0;
 
 const keys = {};
 
-const planes = [
-    {x: 270, y: 440, color: "#38bdf8", scale: 0.7, angle: 0, parked: false},
-    {x: 680, y: 440, color: "#f472b6", scale: 1, angle: 0, parked: false},
-    {x: 460, y: 360, color: "#a3e635", scale: 1.3, angle: 0, parked: false}
-];
+const tug = {
+    x: 480,
+    y: 390,
+    angle: -Math.PI / 2,
+    speed: 0,
+    maxSpeed: 3.2
+};
 
-const parkingZones = [
-    {x: 180, y: 405, name: "GATE A"},
-    {x: 690, y: 405, name: "GATE B"}
-];
+let hookEnabled = false;
+let attachedPlane = null;
+
+const aircraft = [];
+
+function createAircraft() {
+    aircraft.length = 0;
+
+    aircraft.push({
+        x: 190, y: 170,
+        angle: 0,
+        color: "#f8fafc",
+        parked: false
+    });
+
+    aircraft.push({
+        x: 480, y: 170,
+        angle: 0,
+        color: "#fbbf24",
+        parked: false
+    });
+
+    aircraft.push({
+        x: 770, y: 170,
+        angle: 0,
+        color: "#fb7185",
+        parked: false
+    });
+}
+
+function resetAircraftForLevel() {
+    createAircraft();
+    parkedCount = 0;
+    attachedPlane = null;
+    hookEnabled = false;
+
+    tug.x = 480;
+    tug.y = 390;
+    tug.angle = -Math.PI / 2;
+    tug.speed = 0;
+}
+
+function startGame() {
+    if (gameOver || gameCompleted) {
+        resetGame();
+    }
+    gameStarted = true;
+    statusText.textContent = "Level " + currentLevel + " - Game Running";
+}
+
+function resetGame() {
+    currentLevel = 1;
+    parkedCount = 0;
+    timeLeft = levelTimes[0];
+    gameOver = false;
+    gameCompleted = false;
+    gameStarted = true;
+    lastTime = 0;
+
+    resetAircraftForLevel();
+    statusText.textContent = "Level 1 - Game Running";
+}
 
 document.addEventListener("keydown", function(e) {
-    const key = e.key.toLowerCase();
-    keys[key] = true;
+    keys[e.key.toLowerCase()] = true;
 
-    if (key === "h" && !e.repeat && !gameOver && !gameCompleted) {
-        hookConnected = !hookConnected;
-        if (!hookConnected) attachedPlane = null;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", " "].includes(e.key)) {
+        e.preventDefault();
     }
 
-    if (key === "e" && !e.repeat && !gameOver && !gameCompleted) {
+    if (e.repeat) return;
+
+    if (e.key.toLowerCase() === "h") {
+        hookEnabled = !hookEnabled;
+    }
+
+    if (e.key.toLowerCase() === "e") {
         toggleAircraftAttachment();
     }
 });
@@ -108,216 +164,71 @@ document.addEventListener("keyup", function(e) {
     keys[e.key.toLowerCase()] = false;
 });
 
-function drawAirport() {
-    ctx.fillStyle = "#26384a";
-    ctx.fillRect(0, 0, 960, 540);
-
-    ctx.fillStyle = "#475569";
-    ctx.fillRect(100, 35, 760, 105);
-
-    ctx.fillStyle = "#94a3b8";
-    ctx.fillRect(120, 55, 720, 12);
-
-    for (let x = 140; x < 830; x += 75) {
-        ctx.fillStyle = "#7dd3fc";
-        ctx.fillRect(x, 80, 45, 35);
-    }
-
-    ctx.fillStyle = "#64748b";
-    ctx.fillRect(0, 250, 960, 65);
-
-    ctx.strokeStyle = "#facc15";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([25, 20]);
-    ctx.beginPath();
-    ctx.moveTo(0, 282);
-    ctx.lineTo(960, 282);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    drawGate(180, 185, "GATE A");
-    drawGate(630, 185, "GATE B");
-
-    parkingZones.forEach(zone => {
-        ctx.strokeStyle = "#4ade80";
-        ctx.lineWidth = 3;
-        ctx.setLineDash([10, 6]);
-        ctx.strokeRect(zone.x - 75, zone.y - 55, 150, 110);
-        ctx.setLineDash([]);
-
-        ctx.fillStyle = "#4ade80";
-        ctx.font = "bold 14px Arial";
-        ctx.fillText(zone.name, zone.x - 35, zone.y + 70);
-    });
-}
-
-function drawGate(x, y, label) {
-    ctx.fillStyle = "#1e293b";
-    ctx.fillRect(x, y, 150, 55);
-    ctx.fillStyle = "#facc15";
-    ctx.font = "bold 17px Arial";
-    ctx.fillText(label, x + 38, y + 33);
-}
-
-function drawPlane(plane) {
-    ctx.save();
-    ctx.translate(plane.x, plane.y);
-    ctx.rotate(plane.angle);
-    ctx.scale(plane.scale, plane.scale);
-
-    ctx.fillStyle = plane.color;
-
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 48, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(-8, -5);
-    ctx.lineTo(5, -38);
-    ctx.lineTo(18, -38);
-    ctx.lineTo(12, -5);
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(-8, 5);
-    ctx.lineTo(5, 38);
-    ctx.lineTo(18, 38);
-    ctx.lineTo(12, 5);
-    ctx.fill();
-
-    ctx.fillRect(-42, -20, 13, 40);
-    ctx.restore();
-
-    if (plane.parked) {
-        ctx.fillStyle = "#4ade80";
-        ctx.font = "bold 14px Arial";
-        ctx.fillText("PARKED", plane.x - 25, plane.y - 35);
-    }
-}
-
-function drawTug() {
-    ctx.save();
-    ctx.translate(tug.x, tug.y);
-    ctx.rotate(tug.angle);
-
-    ctx.fillStyle = "#facc15";
-    ctx.fillRect(-22, -15, 44, 30);
-
-    ctx.fillStyle = "#0f172a";
-    ctx.fillRect(-5, -12, 17, 24);
-
-    ctx.fillStyle = "#020617";
-    ctx.fillRect(-17, -19, 10, 5);
-    ctx.fillRect(8, -19, 10, 5);
-    ctx.fillRect(-17, 14, 10, 5);
-    ctx.fillRect(8, 14, 10, 5);
-
-    ctx.fillStyle = "#fef08a";
-    ctx.fillRect(18, -10, 5, 7);
-    ctx.fillRect(18, 3, 5, 7);
-
-    ctx.strokeStyle = hookConnected ? "#22c55e" : "#f8fafc";
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.moveTo(-22, 0);
-    ctx.lineTo(-39, 0);
-    ctx.stroke();
-
-    ctx.fillStyle = hookConnected ? "#22c55e" : "#f8fafc";
-    ctx.beginPath();
-    ctx.arc(-41, 0, 5, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
+function distance(x1, y1, x2, y2) {
+    return Math.hypot(x2 - x1, y2 - y1);
 }
 
 function getHookPosition() {
     return {
-        x: tug.x - Math.cos(tug.angle) * 42,
-        y: tug.y - Math.sin(tug.angle) * 42
+        x: tug.x - Math.cos(tug.angle) * 38,
+        y: tug.y - Math.sin(tug.angle) * 38
     };
 }
 
 function findNearbyPlane() {
     const hook = getHookPosition();
 
-    for (const plane of planes) {
-        if (plane === attachedPlane || plane.parked) continue;
+    let nearest = null;
+    let nearestDistance = 65;
 
-        const dx = plane.x - hook.x;
-        const dy = plane.y - hook.y;
+    for (const plane of aircraft) {
+        if (plane.parked) continue;
 
-        if (Math.sqrt(dx * dx + dy * dy) < 65) {
-            return plane;
+        const d = distance(hook.x, hook.y, plane.x, plane.y);
+
+        if (d < nearestDistance) {
+            nearestDistance = d;
+            nearest = plane;
         }
     }
 
-    return null;
+    return nearest;
 }
 
 function toggleAircraftAttachment() {
+    if (gameOver || gameCompleted) return;
+
     if (attachedPlane) {
-        tryParkAircraft();
+        tryParkAircraft(attachedPlane);
         attachedPlane = null;
         return;
     }
 
-    if (!hookConnected) {
-        showMessage("Connect the tow hook first!");
-        return;
-    }
+    if (!hookEnabled) return;
 
-    const nearby = findNearbyPlane();
+    const plane = findNearbyPlane();
 
-    if (nearby) {
-        attachedPlane = nearby;
-        attachedPlane.angle = tug.angle;
-        showMessage("Aircraft attached!");
-    } else {
-        showMessage("Move closer to an aircraft!");
+    if (plane) {
+        attachedPlane = plane;
     }
 }
 
-function updateAttachedPlane(dt) {
-    if (!attachedPlane) return;
-
-    const targetX = tug.x - Math.cos(tug.angle) * 105;
-    const targetY = tug.y - Math.sin(tug.angle) * 105;
-
-    const followSpeed = Math.min(1, dt * 5);
-
-    attachedPlane.x += (targetX - attachedPlane.x) * followSpeed;
-    attachedPlane.y += (targetY - attachedPlane.y) * followSpeed;
-
-    let difference = tug.angle - attachedPlane.angle;
-
-    while (difference > Math.PI) difference -= Math.PI * 2;
-    while (difference < -Math.PI) difference += Math.PI * 2;
-
-    attachedPlane.angle += difference * followSpeed;
-}
-
-function tryParkAircraft() {
-    if (!attachedPlane) return;
+function tryParkAircraft(plane) {
+    const parkingZones = [
+        { x: 120, y: 440, radius: 75 },
+        { x: 840, y: 440, radius: 75 }
+    ];
 
     for (const zone of parkingZones) {
-        const dx = attachedPlane.x - zone.x;
-        const dy = attachedPlane.y - zone.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        if (distance < 75) {
-            attachedPlane.x = zone.x;
-            attachedPlane.y = zone.y;
-            attachedPlane.parked = true;
-
+        if (distance(plane.x, plane.y, zone.x, zone.y) < zone.radius) {
+            plane.parked = true;
             parkedCount++;
-            showMessage("Aircraft parked at " + zone.name + "!");
             checkLevelProgress();
-            return;
+            return true;
         }
     }
 
-    showMessage("Move the aircraft into a parking zone!");
+    return false;
 }
 
 function checkLevelProgress() {
@@ -326,223 +237,329 @@ function checkLevelProgress() {
     if (parkedCount >= target) {
         if (currentLevel < 5) {
             currentLevel++;
-            parkedCount = 0;
-            remainingTime = levelTimeLimits[currentLevel - 1];
-            showMessage("Level " + (currentLevel - 1) + " completed! Level " + currentLevel + " started!");
+
+            resetAircraftForLevel();
+            timeLeft = levelTimes[currentLevel - 1];
+
+            statusText.textContent =
+                "Level " + currentLevel + " - New aircraft ready!";
         } else {
             gameCompleted = true;
-            showMessage("Congratulations! All 5 levels completed!");
+            gameStarted = false;
+            statusText.textContent = "Congratulations! All 5 Levels Completed!";
         }
     }
 }
 
-function showMessage(message) {
-    levelMessage = message;
-    messageTimer = 4;
-}
+function update(delta) {
+    if (!gameStarted || gameOver || gameCompleted) return;
 
-function updateTug(dt) {
-    if (gameOver || gameCompleted) return;
+    timeLeft -= delta;
 
-    remainingTime -= dt;
-
-    if (remainingTime <= 0) {
-        remainingTime = 0;
+    if (timeLeft <= 0) {
+        timeLeft = 0;
         gameOver = true;
-        attachedPlane = null;
-        tug.speed = 0;
-        showMessage("TIME UP! Restart the game.");
+        gameStarted = false;
+        statusText.textContent = "Game Over! Click Restart Game.";
         return;
     }
 
-    const acceleration = attachedPlane ? 120 : 230;
-    const maxSpeed = attachedPlane ? 85 : 165;
+    const acceleration = 0.08;
+    const friction = 0.97;
 
-    if (keys["arrowup"] || keys["w"]) {
-        tug.speed += acceleration * dt;
-    } else if (keys["arrowdown"] || keys["s"]) {
-        tug.speed -= acceleration * dt;
-    } else {
-        tug.speed *= Math.pow(0.04, dt);
+    if (keys["w"] || keys["arrowup"]) {
+        tug.speed += acceleration;
     }
 
-    tug.speed = Math.max(-60, Math.min(maxSpeed, tug.speed));
+    if (keys["s"] || keys["arrowdown"]) {
+        tug.speed -= acceleration;
+    }
 
-    if (keys[" "]) tug.speed *= Math.pow(0.01, dt);
+    if (keys[" "]) {
+        tug.speed *= 0.88;
+    }
 
-    if (Math.abs(tug.speed) > 2) {
-        const direction = tug.speed >= 0 ? 1 : -1;
-        const steering = attachedPlane ? 1.5 : 2.3;
+    tug.speed *= friction;
 
-        if (keys["arrowleft"] || keys["a"]) {
-            tug.angle -= steering * dt * direction;
+    const maxSpeed = attachedPlane ? 1.7 : tug.maxSpeed;
+    tug.speed = Math.max(-1.8, Math.min(maxSpeed, tug.speed));
+
+    if (Math.abs(tug.speed) > 0.05) {
+        const steering = 0.045 * Math.sign(tug.speed);
+
+        if (keys["a"] || keys["arrowleft"]) {
+            tug.angle -= steering;
         }
 
-        if (keys["arrowright"] || keys["d"]) {
-            tug.angle += steering * dt * direction;
+        if (keys["d"] || keys["arrowright"]) {
+            tug.angle += steering;
         }
     }
 
-    tug.x += Math.cos(tug.angle) * tug.speed * dt;
-    tug.y += Math.sin(tug.angle) * tug.speed * dt;
+    tug.x += Math.cos(tug.angle) * tug.speed;
+    tug.y += Math.sin(tug.angle) * tug.speed;
 
-    tug.x = Math.max(30, Math.min(930, tug.x));
-    tug.y = Math.max(160, Math.min(510, tug.y));
+    tug.x = Math.max(35, Math.min(canvas.width - 35, tug.x));
+    tug.y = Math.max(35, Math.min(canvas.height - 35, tug.y));
 
-    updateAttachedPlane(dt);
+    if (attachedPlane) {
+        const hook = getHookPosition();
 
-    if (messageTimer > 0) messageTimer -= dt;
+        attachedPlane.x += (hook.x - attachedPlane.x) * 0.12;
+        attachedPlane.y += (hook.y - attachedPlane.y) * 0.12;
+        attachedPlane.angle = tug.angle;
+    }
+}
+
+function drawAirport() {
+    ctx.fillStyle = "#64748b";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Airport apron markings
+    ctx.strokeStyle = "#e2e8f0";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([18, 14]);
+
+    ctx.beginPath();
+    ctx.moveTo(0, 270);
+    ctx.lineTo(960, 270);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+
+    // Terminal building
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(0, 0, 960, 85);
+
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(0, 75, 960, 12);
+
+    // Terminal windows
+    for (let x = 25; x < 950; x += 65) {
+        ctx.fillStyle = "#7dd3fc";
+        ctx.fillRect(x, 20, 42, 35);
+    }
+
+    // Gates
+    drawGate(190, 115, "GATE A");
+    drawGate(480, 115, "GATE B");
+    drawGate(770, 115, "GATE C");
+
+    // Parking areas
+    drawParkingZone(120, 440, "PARK A");
+    drawParkingZone(840, 440, "PARK B");
+}
+
+function drawGate(x, y, label) {
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x - 85, y - 25, 170, 80);
+
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 15px Arial";
+    ctx.fillText(label, x - 30, y - 35);
+}
+
+function drawParkingZone(x, y, label) {
+    ctx.beginPath();
+    ctx.arc(x, y, 75, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(34,197,94,0.15)";
+    ctx.fill();
+    ctx.strokeStyle = "#22c55e";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 13px Arial";
+    ctx.fillText(label, x - 25, y + 5);
+}
+
+function drawAircraft(plane) {
+    if (plane.parked) return;
+
+    ctx.save();
+    ctx.translate(plane.x, plane.y);
+    ctx.rotate(plane.angle);
+
+    // Wings
+    ctx.fillStyle = plane.color;
+    ctx.fillRect(-13, -35, 26, 70);
+
+    // Body
+    ctx.fillStyle = "#e2e8f0";
+    ctx.fillRect(-7, -48, 14, 95);
+
+    // Nose
+    ctx.beginPath();
+    ctx.moveTo(-7, -48);
+    ctx.lineTo(0, -62);
+    ctx.lineTo(7, -48);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tail
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(-20, 32, 40, 10);
+
+    ctx.restore();
+}
+
+function drawTug() {
+    ctx.save();
+    ctx.translate(tug.x, tug.y);
+    ctx.rotate(tug.angle);
+
+    // Tug body
+    ctx.fillStyle = "#f97316";
+    ctx.fillRect(-22, -28, 44, 56);
+
+    // Cabin
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-16, -18, 32, 20);
+
+    // Wheels
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(-27, -20, 7, 15);
+    ctx.fillRect(20, -20, 7, 15);
+    ctx.fillRect(-27, 12, 7, 15);
+    ctx.fillRect(20, 12, 7, 15);
+
+    // Front lights
+    ctx.fillStyle = "#fef08a";
+    ctx.fillRect(-15, -30, 9, 5);
+    ctx.fillRect(6, -30, 9, 5);
+
+    ctx.restore();
+
+    // Tow hook
+    const hook = getHookPosition();
+
+    ctx.beginPath();
+    ctx.arc(hook.x, hook.y, 5, 0, Math.PI * 2);
+    ctx.fillStyle = hookEnabled ? "#22c55e" : "#facc15";
+    ctx.fill();
+
+    if (attachedPlane) {
+        ctx.strokeStyle = "#111827";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(hook.x, hook.y);
+        ctx.lineTo(attachedPlane.x, attachedPlane.y);
+        ctx.stroke();
+    }
 }
 
 function drawHUD() {
-    ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-    ctx.fillRect(15, 15, 300, 190);
+    const target = levelTargets[currentLevel - 1] || 3;
 
-    ctx.font = "15px Arial";
-    ctx.fillStyle = "white";
-    ctx.fillText("LEVEL: " + currentLevel + " / 5", 28, 40);
+    ctx.fillStyle = "rgba(15,23,42,0.9)";
+    ctx.fillRect(12, 95, 225, 125);
 
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 16px Arial";
+    ctx.fillText("LEVEL: " + currentLevel + " / 5", 25, 120);
+    ctx.fillText("Parked: " + parkedCount + " / " + target, 25, 147);
+    ctx.fillText("Time: " + Math.ceil(timeLeft) + " sec", 25, 174);
+    ctx.fillText("Hook: " + (hookEnabled ? "ON" : "OFF"), 25, 201);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "14px Arial";
     ctx.fillText(
-        "Time: " + Math.ceil(remainingTime) + " seconds",
-        28, 65
+        attachedPlane ? "Aircraft: Towing" : "Aircraft: Not attached",
+        25, 240
     );
+}
 
-    ctx.fillText(
-        "Parking Target: " + levelTargets[currentLevel - 1],
-        28, 90
-    );
+function drawMessage(title, subtitle) {
+    ctx.fillStyle = "rgba(15,23,42,0.82)";
+    ctx.fillRect(220, 205, 520, 125);
 
-    ctx.fillText("Parked: " + parkedCount, 28, 115);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#facc15";
+    ctx.font = "bold 30px Arial";
+    ctx.fillText(title, 480, 255);
 
-    ctx.fillStyle = hookConnected ? "#4ade80" : "#facc15";
-    ctx.fillText("Tow Hook: " + (hookConnected ? "CONNECTED" : "DISCONNECTED"), 28, 140);
-
-    ctx.fillStyle = attachedPlane ? "#4ade80" : "#cbd5e1";
-    ctx.fillText("Aircraft: " + (attachedPlane ? "TOWING" : "NOT ATTACHED"), 28, 165);
-
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "13px Arial";
-    ctx.fillText("H: Hook | E: Attach / Detach", 28, 190);
-
-    if (levelMessage && messageTimer > 0) {
-        ctx.fillStyle = "#0f172a";
-        ctx.fillRect(320, 15, 620, 42);
-
-        ctx.fillStyle = "#4ade80";
-        ctx.font = "bold 16px Arial";
-        ctx.fillText(levelMessage, 335, 42);
-    }
-
-    if (gameOver || gameCompleted) {
-        ctx.fillStyle = "rgba(0, 0, 0, 0.82)";
-        ctx.fillRect(250, 200, 460, 130);
-
-        ctx.fillStyle = gameCompleted ? "#4ade80" : "#f87171";
-        ctx.font = "bold 28px Arial";
-        ctx.fillText(
-            gameCompleted ? "GAME COMPLETED!" : "TIME UP!",
-            360, 255
-        );
-
-        ctx.fillStyle = "white";
-        ctx.font = "18px Arial";
-        ctx.fillText(
-            gameCompleted ? "You completed all 5 levels!" : "Press Restart to try again.",
-            340, 290
-        );
-    }
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "16px Arial";
+    ctx.fillText(subtitle, 480, 290);
+    ctx.textAlign = "left";
 }
 
 function draw() {
     drawAirport();
-    planes.forEach(drawPlane);
+
+    for (const plane of aircraft) {
+        drawAircraft(plane);
+    }
+
     drawTug();
     drawHUD();
 
-    if (hookConnected && !attachedPlane && findNearbyPlane()) {
-        ctx.fillStyle = "#4ade80";
-        ctx.font = "16px Arial";
-        ctx.fillText("Press E to attach aircraft", 350, 170);
+    if (gameOver) {
+        drawMessage("GAME OVER", "Click Restart Game to try again");
+    }
+
+    if (gameCompleted) {
+        drawMessage("MISSION COMPLETED!", "You completed all 5 airport levels!");
     }
 }
 
-let previousTime = 0;
-
 function gameLoop(timestamp) {
-    let dt = (timestamp - previousTime) / 1000;
-    previousTime = timestamp;
-    dt = Math.min(dt || 0, 0.04);
+    if (!lastTime) lastTime = timestamp;
 
-    if (gameStarted) updateTug(dt);
+    const delta = Math.min((timestamp - lastTime) / 1000, 0.05);
+    lastTime = timestamp;
 
+    update(delta);
     draw();
+
     requestAnimationFrame(gameLoop);
 }
 
-function startGame() {
-    gameStarted = true;
-    if (gameOver) resetGame();
-}
-
-function resetGame() {
-    tug.x = 480;
-    tug.y = 460;
-    tug.angle = -Math.PI / 2;
-    tug.speed = 0;
-
-    hookConnected = false;
-    attachedPlane = null;
-    currentLevel = 1;
-    parkedCount = 0;
-    levelMessage = "";
-    messageTimer = 0;
-    gameCompleted = false;
-    gameOver = false;
-    remainingTime = levelTimeLimits[0];
-
-    planes[0].x = 270;
-    planes[0].y = 440;
-    planes[0].angle = 0;
-    planes[0].parked = false;
-
-    planes[1].x = 680;
-    planes[1].y = 440;
-    planes[1].angle = 0;
-    planes[1].parked = false;
-
-    planes[2].x = 460;
-    planes[2].y = 360;
-    planes[2].angle = 0;
-    planes[2].parked = false;
-
-    gameStarted = true;
-}
-
+createAircraft();
 requestAnimationFrame(gameLoop);
 </script>
+
 </body>
 </html>
 """
 
-class Handler(BaseHTTPRequestHandler):
+class GameHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
-        self.send_header("Content-type", "text/html")
+        self.send_header("Content-type", "text/html; charset=utf-8")
         self.end_headers()
         self.wfile.write(HTML.encode("utf-8"))
 
+    def log_message(self, format, *args):
+        pass
+
+def open_browser():
+    webbrowser.open("http://localhost:8774")
+
 def run_server():
+    server = None
+
     for port in range(8774, 8790):
         try:
-            server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-            print(f"Airport Tug running at http://127.0.0.1:{port}")
-            threading.Timer(
-                1, lambda: webbrowser.open(f"http://127.0.0.1:{port}")
-            ).start()
-            server.serve_forever()
+            server = ThreadingHTTPServer(("127.0.0.1", port), GameHandler)
+            print(f"G0774 Airport Tug running at http://localhost:{port}")
+            threading.Timer(1, lambda: webbrowser.open(
+                f"http://localhost:{port}"
+            )).start()
             break
         except OSError:
             continue
+
+    if server is None:
+        print("Could not find an available port.")
+        return
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nGame server stopped.")
+        server.server_close()
 
 if __name__ == "__main__":
     run_server()
