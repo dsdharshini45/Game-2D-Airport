@@ -67,6 +67,8 @@ let gameStarted = true;
 let gameOver = false;
 let gameCompleted = false;
 let lastTime = 0;
+let collisionMessageTime = 0;
+let collisionCooldown = 0;
 
 const keys = {};
 
@@ -92,26 +94,9 @@ const trafficVehicles = [
 function createAircraft() {
     aircraft.length = 0;
 
-    aircraft.push({
-        x: 190, y: 170,
-        angle: 0,
-        color: "#f8fafc",
-        parked: false
-    });
-
-    aircraft.push({
-        x: 480, y: 170,
-        angle: 0,
-        color: "#fbbf24",
-        parked: false
-    });
-
-    aircraft.push({
-        x: 770, y: 170,
-        angle: 0,
-        color: "#fb7185",
-        parked: false
-    });
+    aircraft.push({ x: 190, y: 170, angle: 0, color: "#f8fafc", parked: false });
+    aircraft.push({ x: 480, y: 170, angle: 0, color: "#fbbf24", parked: false });
+    aircraft.push({ x: 770, y: 170, angle: 0, color: "#fb7185", parked: false });
 }
 
 function resetTraffic() {
@@ -132,6 +117,9 @@ function resetAircraftForLevel() {
     tug.y = 390;
     tug.angle = -Math.PI / 2;
     tug.speed = 0;
+
+    collisionCooldown = 0;
+    collisionMessageTime = 0;
 }
 
 function startGame() {
@@ -274,6 +262,25 @@ function updateTraffic(delta) {
     }
 }
 
+function checkCollisions() {
+    if (collisionCooldown > 0) return;
+
+    for (const vehicle of trafficVehicles) {
+        const d = distance(tug.x, tug.y, vehicle.x, vehicle.y);
+
+        if (d < 34) {
+            tug.speed *= -0.25;
+            timeLeft = Math.max(0, timeLeft - 5);
+
+            collisionCooldown = 1.2;
+            collisionMessageTime = 1.5;
+
+            statusText.textContent = "Collision! 5 seconds penalty!";
+            return;
+        }
+    }
+}
+
 function update(delta) {
     if (!gameStarted || gameOver || gameCompleted) return;
 
@@ -285,6 +292,18 @@ function update(delta) {
         gameStarted = false;
         statusText.textContent = "Game Over! Click Restart Game.";
         return;
+    }
+
+    if (collisionCooldown > 0) {
+        collisionCooldown -= delta;
+    }
+
+    if (collisionMessageTime > 0) {
+        collisionMessageTime -= delta;
+
+        if (collisionMessageTime <= 0) {
+            statusText.textContent = "Level " + currentLevel + " - Game Running";
+        }
     }
 
     updateTraffic(delta);
@@ -320,6 +339,8 @@ function update(delta) {
         attachedPlane.y += (hook.y - attachedPlane.y) * 0.12;
         attachedPlane.angle = tug.angle;
     }
+
+    checkCollisions();
 }
 
 function drawAirport() {
@@ -511,6 +532,10 @@ function draw() {
 
     drawTug();
     drawHUD();
+
+    if (collisionMessageTime > 0 && !gameOver && !gameCompleted) {
+        drawMessage("COLLISION!", "5 seconds deducted from your timer");
+    }
 
     if (gameOver) {
         drawMessage("GAME OVER", "Click Restart Game to try again");
