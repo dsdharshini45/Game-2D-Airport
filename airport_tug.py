@@ -71,8 +71,11 @@ let parkedCount = 0;
 let levelMessage = "";
 let messageTimer = 0;
 let gameCompleted = false;
+let gameOver = false;
 
 const levelTargets = [1, 2, 2, 3, 3];
+const levelTimeLimits = [90, 100, 110, 120, 130];
+let remainingTime = levelTimeLimits[0];
 
 const keys = {};
 
@@ -91,12 +94,12 @@ document.addEventListener("keydown", function(e) {
     const key = e.key.toLowerCase();
     keys[key] = true;
 
-    if (key === "h" && !e.repeat && !gameCompleted) {
+    if (key === "h" && !e.repeat && !gameOver && !gameCompleted) {
         hookConnected = !hookConnected;
         if (!hookConnected) attachedPlane = null;
     }
 
-    if (key === "e" && !e.repeat && !gameCompleted) {
+    if (key === "e" && !e.repeat && !gameOver && !gameCompleted) {
         toggleAircraftAttachment();
     }
 });
@@ -324,6 +327,7 @@ function checkLevelProgress() {
         if (currentLevel < 5) {
             currentLevel++;
             parkedCount = 0;
+            remainingTime = levelTimeLimits[currentLevel - 1];
             showMessage("Level " + (currentLevel - 1) + " completed! Level " + currentLevel + " started!");
         } else {
             gameCompleted = true;
@@ -338,7 +342,18 @@ function showMessage(message) {
 }
 
 function updateTug(dt) {
-    if (gameCompleted) return;
+    if (gameOver || gameCompleted) return;
+
+    remainingTime -= dt;
+
+    if (remainingTime <= 0) {
+        remainingTime = 0;
+        gameOver = true;
+        attachedPlane = null;
+        tug.speed = 0;
+        showMessage("TIME UP! Restart the game.");
+        return;
+    }
 
     const acceleration = attachedPlane ? 120 : 230;
     const maxSpeed = attachedPlane ? 85 : 165;
@@ -381,25 +396,33 @@ function updateTug(dt) {
 
 function drawHUD() {
     ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-    ctx.fillRect(15, 15, 300, 175);
+    ctx.fillRect(15, 15, 300, 190);
 
     ctx.font = "15px Arial";
     ctx.fillStyle = "white";
     ctx.fillText("LEVEL: " + currentLevel + " / 5", 28, 40);
 
-    const target = levelTargets[currentLevel - 1];
-    ctx.fillText("Parking Target: " + target, 28, 65);
-    ctx.fillText("Parked This Level: " + parkedCount, 28, 90);
+    ctx.fillText(
+        "Time: " + Math.ceil(remainingTime) + " seconds",
+        28, 65
+    );
+
+    ctx.fillText(
+        "Parking Target: " + levelTargets[currentLevel - 1],
+        28, 90
+    );
+
+    ctx.fillText("Parked: " + parkedCount, 28, 115);
 
     ctx.fillStyle = hookConnected ? "#4ade80" : "#facc15";
-    ctx.fillText("Tow Hook: " + (hookConnected ? "CONNECTED" : "DISCONNECTED"), 28, 115);
+    ctx.fillText("Tow Hook: " + (hookConnected ? "CONNECTED" : "DISCONNECTED"), 28, 140);
 
     ctx.fillStyle = attachedPlane ? "#4ade80" : "#cbd5e1";
-    ctx.fillText("Aircraft: " + (attachedPlane ? "TOWING" : "NOT ATTACHED"), 28, 140);
+    ctx.fillText("Aircraft: " + (attachedPlane ? "TOWING" : "NOT ATTACHED"), 28, 165);
 
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "13px Arial";
-    ctx.fillText("H: Hook | E: Attach / Detach", 28, 165);
+    ctx.fillText("H: Hook | E: Attach / Detach", 28, 190);
 
     if (levelMessage && messageTimer > 0) {
         ctx.fillStyle = "#0f172a";
@@ -410,17 +433,23 @@ function drawHUD() {
         ctx.fillText(levelMessage, 335, 42);
     }
 
-    if (gameCompleted) {
-        ctx.fillStyle = "rgba(0, 0, 0, 0.8)";
+    if (gameOver || gameCompleted) {
+        ctx.fillStyle = "rgba(0, 0, 0, 0.82)";
         ctx.fillRect(250, 200, 460, 130);
 
-        ctx.fillStyle = "#4ade80";
+        ctx.fillStyle = gameCompleted ? "#4ade80" : "#f87171";
         ctx.font = "bold 28px Arial";
-        ctx.fillText("GAME COMPLETED!", 340, 255);
+        ctx.fillText(
+            gameCompleted ? "GAME COMPLETED!" : "TIME UP!",
+            360, 255
+        );
 
         ctx.fillStyle = "white";
         ctx.font = "18px Arial";
-        ctx.fillText("You completed all 5 levels!", 345, 290);
+        ctx.fillText(
+            gameCompleted ? "You completed all 5 levels!" : "Press Restart to try again.",
+            340, 290
+        );
     }
 }
 
@@ -452,6 +481,7 @@ function gameLoop(timestamp) {
 
 function startGame() {
     gameStarted = true;
+    if (gameOver) resetGame();
 }
 
 function resetGame() {
@@ -467,6 +497,8 @@ function resetGame() {
     levelMessage = "";
     messageTimer = 0;
     gameCompleted = false;
+    gameOver = false;
+    remainingTime = levelTimeLimits[0];
 
     planes[0].x = 270;
     planes[0].y = 440;
