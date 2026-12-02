@@ -85,9 +85,9 @@ button:hover {
 </div>
 
 <p class="help">
-    Move using Arrow Keys or W A S D.
+    Arrow Keys or WASD to drive.
     <br>
-    Up: Forward | Down: Backward |
+    Up: Accelerate | Down: Reverse |
     Left: Turn Left | Right: Turn Right
 </p>
 
@@ -97,7 +97,6 @@ const canvas = document.getElementById("c");
 const ctx = canvas.getContext("2d");
 
 let started = false;
-
 let lastTime = 0;
 
 const keys = {};
@@ -108,66 +107,41 @@ const tug = {
     angle: -Math.PI / 2,
     speed: 0,
     maxSpeed: 165,
+    reverseSpeed: 80,
     acceleration: 230,
+    braking: 280,
+    friction: 3,
     rotation: 2.3
 };
 
 const aircraft = [
-    {
-        x: 270,
-        y: 440,
-        size: "s",
-        color: "#38bdf8"
-    },
-    {
-        x: 680,
-        y: 440,
-        size: "m",
-        color: "#f472b6"
-    },
-    {
-        x: 460,
-        y: 360,
-        size: "l",
-        color: "#a3e635"
-    }
+    {x:270, y:440, size:"s", color:"#38bdf8"},
+    {x:680, y:440, size:"m", color:"#f472b6"},
+    {x:460, y:360, size:"l", color:"#a3e635"}
 ];
 
 const SZ = {
-    s: {
-        name: "Small Jet",
-        scale: 0.78
-    },
-    m: {
-        name: "Medium Jet",
-        scale: 1
-    },
-    l: {
-        name: "Cargo Plane",
-        scale: 1.24
-    }
+    s: {name:"Small Jet", scale:0.78},
+    m: {name:"Medium Jet", scale:1},
+    l: {name:"Cargo Plane", scale:1.24}
 };
 
-// Draw aircraft
 function drawPlane(a) {
 
     const z = SZ[a.size];
 
     ctx.save();
-
     ctx.translate(a.x, a.y);
     ctx.scale(z.scale, z.scale);
 
     // Shadow
     ctx.fillStyle = "#0007";
-
     ctx.beginPath();
     ctx.ellipse(6, 9, 52, 11, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Wings
+    // Wings and tail
     ctx.fillStyle = "#cbd5e1";
-
     ctx.beginPath();
 
     ctx.moveTo(6, -6);
@@ -180,7 +154,6 @@ function drawPlane(a) {
     ctx.lineTo(-27, 48);
     ctx.lineTo(-12, 6);
 
-    // Tail
     ctx.moveTo(-38, -4);
     ctx.lineTo(-48, -20);
     ctx.lineTo(-54, -20);
@@ -193,32 +166,23 @@ function drawPlane(a) {
 
     ctx.fill();
 
-    // Cargo engines
     if (a.size === "l") {
-
         ctx.fillStyle = "#475569";
-
         ctx.fillRect(-10, -32, 12, 7);
         ctx.fillRect(-10, 25, 12, 7);
-
         ctx.fillRect(-4, -18, 14, 7);
         ctx.fillRect(-4, 11, 14, 7);
     }
 
-    // Aircraft body
     ctx.fillStyle = "#f1f5f9";
-
     ctx.beginPath();
     ctx.roundRect(-52, -8, 100, 16, 8);
     ctx.fill();
 
-    // Aircraft colour marking
     ctx.fillStyle = a.color;
     ctx.fillRect(-34, -3, 60, 6);
 
-    // Cockpit
     ctx.fillStyle = "#334155";
-
     ctx.beginPath();
     ctx.arc(40, 0, 4, 0, Math.PI * 2);
     ctx.fill();
@@ -226,18 +190,51 @@ function drawPlane(a) {
     ctx.restore();
 }
 
-// Draw airport
+function drawTug() {
+
+    ctx.save();
+
+    ctx.translate(tug.x, tug.y);
+    ctx.rotate(tug.angle);
+
+    // Shadow
+    ctx.fillStyle = "#0007";
+    ctx.fillRect(-12, -6, 34, 22);
+
+    // Body
+    ctx.fillStyle = "#fbbf24";
+    ctx.beginPath();
+    ctx.roundRect(-16, -10, 32, 20, 5);
+    ctx.fill();
+
+    // Cabin
+    ctx.fillStyle = "#1e293b";
+    ctx.fillRect(2, -7, 8, 14);
+
+    // Headlights
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(14, -8, 3, 4);
+    ctx.fillRect(14, 4, 3, 4);
+
+    // Wheels
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(-12, -12, 7, 3);
+    ctx.fillRect(7, -12, 7, 3);
+    ctx.fillRect(-12, 9, 7, 3);
+    ctx.fillRect(7, 9, 7, 3);
+
+    ctx.restore();
+}
+
 function drawAirport() {
 
     ctx.fillStyle = "#192238";
     ctx.fillRect(0, 0, 960, 540);
 
-    // Background grid
+    // Grid
     ctx.strokeStyle = "#202a40";
-    ctx.lineWidth = 1;
 
     for (let x = 0; x < 960; x += 40) {
-
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, 540);
@@ -245,7 +242,6 @@ function drawAirport() {
     }
 
     for (let y = 0; y < 540; y += 40) {
-
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(960, y);
@@ -256,21 +252,19 @@ function drawAirport() {
     ctx.fillStyle = "#080d18";
     ctx.fillRect(0, 0, 960, 150);
 
-    // Terminal lights
     ctx.fillStyle = "#fbbf24";
 
     for (let x = 20; x < 960; x += 40) {
         ctx.fillRect(x, 12, 20, 7);
     }
 
-    // Airport gates
+    // Gates
     [180, 630].forEach((x, i) => {
 
         ctx.strokeStyle =
             i === 0 ? "#38bdf8" : "#f472b6";
 
         ctx.lineWidth = 2;
-
         ctx.strokeRect(x, 30, 170, 95);
 
         ctx.fillStyle = "white";
@@ -301,96 +295,96 @@ function drawAirport() {
     // Aircraft
     aircraft.forEach(drawPlane);
 
-    // Draw airport tug
+    // Tug
     drawTug();
 
-    // Airport label
+    // Airport title
     ctx.fillStyle = "white";
     ctx.font = "bold 24px Arial";
     ctx.textAlign = "center";
-
     ctx.fillText("AIRPORT APRON", 480, 205);
 
-    if (!started) {
+    // HUD
+    ctx.fillStyle = "#0009";
+    ctx.fillRect(10, 495, 940, 35);
 
-        ctx.font = "16px Arial";
-        ctx.fillStyle = "#fbbf24";
-
-        ctx.fillText(
-            "Press START to begin",
-            480,
-            235
-        );
-    }
-}
-
-// Draw movable tug
-function drawTug() {
-
-    ctx.save();
-
-    ctx.translate(tug.x, tug.y);
-    ctx.rotate(tug.angle);
-
-    // Shadow
-    ctx.fillStyle = "#0007";
-    ctx.fillRect(-12, -6, 34, 22);
-
-    // Tug body
+    ctx.textAlign = "left";
+    ctx.font = "bold 14px Arial";
     ctx.fillStyle = "#fbbf24";
 
-    ctx.beginPath();
-    ctx.roundRect(-16, -10, 32, 20, 5);
-    ctx.fill();
+    ctx.fillText(
+        "TUG SPEED: " + Math.abs(tug.speed).toFixed(0),
+        25,
+        518
+    );
 
-    // Cabin
-    ctx.fillStyle = "#1e293b";
-    ctx.fillRect(2, -7, 8, 14);
+    ctx.fillStyle = "#e8ecf8";
+    ctx.fillText(
+        tug.speed < -1 ? "REVERSE" :
+        tug.speed > 1 ? "FORWARD" : "STOPPED",
+        200,
+        518
+    );
 
-    // Headlights
-    ctx.fillStyle = "white";
-    ctx.fillRect(14, -8, 3, 4);
-    ctx.fillRect(14, 4, 3, 4);
-
-    // Wheels
-    ctx.fillStyle = "#111827";
-    ctx.fillRect(-12, -12, 7, 3);
-    ctx.fillRect(7, -12, 7, 3);
-    ctx.fillRect(-12, 9, 7, 3);
-    ctx.fillRect(7, 9, 7, 3);
-
-    ctx.restore();
+    if (!started) {
+        ctx.fillStyle = "#fbbf24";
+        ctx.textAlign = "center";
+        ctx.fillText("PRESS START TO BEGIN", 480, 235);
+    }
 }
 
-// Update tug movement
+// Improved movement physics
 function updateTug(dt) {
 
-    const up =
-        keys["ArrowUp"] || keys["w"];
+    const up = keys.ArrowUp || keys.w;
+    const down = keys.ArrowDown || keys.s;
+    const left = keys.ArrowLeft || keys.a;
+    const right = keys.ArrowRight || keys.d;
 
-    const down =
-        keys["ArrowDown"] || keys["s"];
-
-    const left =
-        keys["ArrowLeft"] || keys["a"];
-
-    const right =
-        keys["ArrowRight"] || keys["d"];
-
+    // Acceleration and braking
     if (up) {
-        tug.speed += tug.acceleration * dt;
+
+        if (tug.speed < 0) {
+            tug.speed = Math.min(
+                0,
+                tug.speed + tug.braking * dt
+            );
+        } else {
+            tug.speed += tug.acceleration * dt;
+        }
+
+    } else if (down) {
+
+        if (tug.speed > 0) {
+            tug.speed = Math.max(
+                0,
+                tug.speed - tug.braking * dt
+            );
+        } else {
+            tug.speed -= tug.acceleration * dt;
+        }
+
+    } else {
+
+        // Natural friction
+        const friction = tug.friction * dt;
+
+        if (tug.speed > 0) {
+            tug.speed = Math.max(
+                0,
+                tug.speed - friction * 35
+            );
+        } else if (tug.speed < 0) {
+            tug.speed = Math.min(
+                0,
+                tug.speed + friction * 35
+            );
+        }
     }
 
-    else if (down) {
-        tug.speed -= tug.acceleration * dt;
-    }
-
-    else {
-        tug.speed *= Math.max(0, 1 - 3 * dt);
-    }
-
+    // Speed limits
     tug.speed = Math.max(
-        -80,
+        -tug.reverseSpeed,
         Math.min(tug.maxSpeed, tug.speed)
     );
 
@@ -398,10 +392,16 @@ function updateTug(dt) {
     const steering =
         (right ? 1 : 0) - (left ? 1 : 0);
 
+    const speedFactor = Math.min(
+        1,
+        Math.abs(tug.speed) / 70
+    );
+
     tug.angle +=
         steering *
         tug.rotation *
-        Math.max(-1, Math.min(1, tug.speed / 70)) *
+        speedFactor *
+        Math.sign(tug.speed) *
         dt;
 
     // Calculate movement
@@ -411,25 +411,26 @@ function updateTug(dt) {
     tug.x += vx * dt;
     tug.y += vy * dt;
 
-    // Canvas boundaries
-    tug.x = Math.max(
-        16,
-        Math.min(944, tug.x)
-    );
+    // Airport boundaries
+    tug.x = Math.max(16, Math.min(944, tug.x));
+    tug.y = Math.max(16, Math.min(524, tug.y));
 
-    tug.y = Math.max(
-        16,
-        Math.min(524, tug.y)
-    );
+    // Stop movement at boundary
+    if (tug.x <= 16 || tug.x >= 944) {
+        tug.speed = 0;
+    }
+
+    if (tug.y <= 16 || tug.y >= 524) {
+        tug.speed = 0;
+    }
 }
 
-// Main game loop
+// Main animation loop
 function gameLoop(timestamp) {
 
-    const dt = Math.min(
-        0.05,
-        (timestamp - lastTime) / 1000
-    );
+    const dt = lastTime
+        ? Math.min(0.05, (timestamp - lastTime) / 1000)
+        : 0;
 
     lastTime = timestamp;
 
@@ -442,13 +443,35 @@ function gameLoop(timestamp) {
     requestAnimationFrame(gameLoop);
 }
 
-// Start game
-function startGame() {
+// Controls
+function normalizeKey(key) {
+    return key.length === 1 ? key.toLowerCase() : key;
+}
 
+window.addEventListener("keydown", function(e) {
+
+    const key = normalizeKey(e.key);
+
+    if (key.startsWith("Arrow")) {
+        e.preventDefault();
+    }
+
+    keys[key] = true;
+});
+
+window.addEventListener("keyup", function(e) {
+    delete keys[normalizeKey(e.key)];
+});
+
+window.addEventListener("blur", function() {
+    Object.keys(keys).forEach(key => delete keys[key]);
+});
+
+// Buttons
+function startGame() {
     started = true;
 }
 
-// Restart game
 function restartGame() {
 
     tug.x = 480;
@@ -459,53 +482,14 @@ function restartGame() {
     started = false;
 }
 
-// Menu
 function showMenu() {
-
     restartGame();
 }
 
-// Keyboard controls
-function normalizeKey(key) {
-
-    if (key.length === 1) {
-        return key.toLowerCase();
-    }
-
-    return key;
-}
-
-window.addEventListener("keydown", function(e) {
-
-    const key = normalizeKey(e.key);
-
-    if (
-        key.startsWith("Arrow")
-    ) {
-        e.preventDefault();
-    }
-
-    keys[key] = true;
-
-});
-
-window.addEventListener("keyup", function(e) {
-
-    const key = normalizeKey(e.key);
-
-    delete keys[key];
-
-});
-
-window.addEventListener("blur", function() {
-    Object.keys(keys).forEach(key => delete keys[key]);
-});
-
-// Start animation
+// Start
 requestAnimationFrame(gameLoop);
 
 </script>
-
 </body>
 </html>
 """
@@ -530,7 +514,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         )
 
         self.end_headers()
-
         self.wfile.write(data)
 
     def log_message(self, *args):
@@ -542,19 +525,14 @@ def main():
     http.server.ThreadingHTTPServer.allow_reuse_address = True
 
     for port in range(8774, 8790):
-
         try:
-
             server = http.server.ThreadingHTTPServer(
                 ("127.0.0.1", port),
                 Handler
             )
-
             break
-
         except OSError:
             continue
-
     else:
         raise SystemExit("No free port found.")
 
@@ -569,7 +547,6 @@ def main():
 
     try:
         server.serve_forever()
-
     except KeyboardInterrupt:
         print("\nAirport Tug stopped.")
 
