@@ -51,11 +51,13 @@ button:hover { background: #1d4ed8; }
 <canvas id="game" width="960" height="540"></canvas>
 <button onclick="startGame()">Start / Resume</button>
 <button onclick="resetGame()">Restart Game</button>
+<button onclick="toggleSound()" id="soundButton">Sound: ON</button>
 
 <script>
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const statusText = document.getElementById("status");
+const soundButton = document.getElementById("soundButton");
 
 const levelTargets = [1, 1, 2, 2, 3];
 const levelTimes = [90, 100, 110, 120, 130];
@@ -69,8 +71,13 @@ let gameCompleted = false;
 let lastTime = 0;
 let collisionMessageTime = 0;
 let collisionCooldown = 0;
+let soundEnabled = true;
 
 const keys = {};
+
+let audioContext = null;
+let engineOscillator = null;
+let engineGain = null;
 
 const tug = {
     x: 480,
@@ -90,6 +97,94 @@ const trafficVehicles = [
     { x: 700, y: 350, speed: 0.9, direction: -1, color: "#a3e635" },
     { x: 500, y: 245, speed: 0.7, direction: 1, color: "#c084fc" }
 ];
+
+// Sound system
+function initializeAudio() {
+    if (!soundEnabled || audioContext) return;
+
+    const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
+
+    if (!AudioContextClass) return;
+
+    audioContext = new AudioContextClass();
+
+    engineOscillator = audioContext.createOscillator();
+    engineGain = audioContext.createGain();
+
+    engineOscillator.type = "sawtooth";
+    engineOscillator.frequency.value = 70;
+    engineGain.gain.value = 0;
+
+    engineOscillator.connect(engineGain);
+    engineGain.connect(audioContext.destination);
+    engineOscillator.start();
+}
+
+function playSound(frequency, duration, volume = 0.12) {
+    if (!soundEnabled) return;
+
+    initializeAudio();
+    if (!audioContext) return;
+
+    if (audioContext.state === "suspended") {
+        audioContext.resume();
+    }
+
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+
+    oscillator.type = "sine";
+    oscillator.frequency.value = frequency;
+
+    gain.gain.setValueAtTime(volume, audioContext.currentTime);
+    gain.gain.exponentialRampToValueAtTime(
+        0.001,
+        audioContext.currentTime + duration
+    );
+
+    oscillator.connect(gain);
+    gain.connect(audioContext.destination);
+
+    oscillator.start();
+    oscillator.stop(audioContext.currentTime + duration);
+}
+
+function updateEngineSound() {
+    if (!soundEnabled || !audioContext || !engineGain || !engineOscillator) {
+        return;
+    }
+
+    const volume = Math.min(Math.abs(tug.speed) / 25, 0.08);
+
+    engineGain.gain.setTargetAtTime(
+        gameStarted ? volume : 0,
+        audioContext.currentTime,
+        0.1
+    );
+
+    engineOscillator.frequency.setTargetAtTime(
+        65 + Math.abs(tug.speed) * 35,
+        audioContext.currentTime,
+        0.1
+    );
+}
+
+function toggleSound() {
+    soundEnabled = !soundEnabled;
+    soundButton.textContent = soundEnabled ? "Sound: ON" : "Sound: OFF";
+
+    if (soundEnabled) {
+        initializeAudio();
+        playSound(650, 0.15);
+    } else if (engineGain && audioContext) {
+        engineGain.gain.setTargetAtTime(
+            0,
+            audioContext.currentTime,
+            0.05
+        );
+    }
+}
 
 function createAircraft() {
     aircraft.length = 0;
@@ -123,6 +218,8 @@ function resetAircraftForLevel() {
 }
 
 function startGame() {
+    initializeAudio();
+
     if (gameOver || gameCompleted) resetGame();
 
     gameStarted = true;
@@ -140,6 +237,7 @@ function resetGame() {
 
     resetAircraftForLevel();
     statusText.textContent = "Level 1 - Game Running";
+    initializeAudio();
 }
 
 document.addEventListener("keydown", function(e) {
@@ -153,6 +251,7 @@ document.addEventListener("keydown", function(e) {
 
     if (e.key.toLowerCase() === "h") {
         hookEnabled = !hookEnabled;
+        playSound(hookEnabled ? 600 : 350, 0.1);
     }
 
     if (e.key.toLowerCase() === "e") {
@@ -198,8 +297,12 @@ function toggleAircraftAttachment() {
     if (gameOver || gameCompleted) return;
 
     if (attachedPlane) {
-        tryParkAircraft(attachedPlane);
+        const parked = tryParkAircraft(attachedPlane);
         attachedPlane = null;
+
+        if (!parked) {
+            playSound(300, 0.12);
+        }
         return;
     }
 
@@ -207,7 +310,10 @@ function toggleAircraftAttachment() {
 
     const plane = findNearbyPlane();
 
-    if (plane) attachedPlane = plane;
+    if (plane) {
+        attachedPlane = plane;
+        playSound(750, 0.2);
+    }
 }
 
 function tryParkAircraft(plane) {
@@ -220,6 +326,7 @@ function tryParkAircraft(plane) {
         if (distance(plane.x, plane.y, zone.x, zone.y) < zone.radius) {
             plane.parked = true;
             parkedCount++;
+            playSound(950, 0.35);
             checkLevelProgress();
             return true;
         }
@@ -232,6 +339,8 @@ function checkLevelProgress() {
     const target = levelTargets[currentLevel - 1];
 
     if (parkedCount >= target) {
+        playSound(1000, 0.5);
+
         if (currentLevel < 5) {
             currentLevel++;
             resetAircraftForLevel();
@@ -275,6 +384,7 @@ function checkCollisions() {
             collisionCooldown = 1.2;
             collisionMessageTime = 1.5;
 
+            playSound(150, 0.4);
             statusText.textContent = "Collision! 5 seconds penalty!";
             return;
         }
@@ -282,7 +392,10 @@ function checkCollisions() {
 }
 
 function update(delta) {
-    if (!gameStarted || gameOver || gameCompleted) return;
+    if (!gameStarted || gameOver || gameCompleted) {
+        updateEngineSound();
+        return;
+    }
 
     timeLeft -= delta;
 
@@ -291,12 +404,11 @@ function update(delta) {
         gameOver = true;
         gameStarted = false;
         statusText.textContent = "Game Over! Click Restart Game.";
+        playSound(180, 0.7);
         return;
     }
 
-    if (collisionCooldown > 0) {
-        collisionCooldown -= delta;
-    }
+    if (collisionCooldown > 0) collisionCooldown -= delta;
 
     if (collisionMessageTime > 0) {
         collisionMessageTime -= delta;
@@ -341,6 +453,7 @@ function update(delta) {
     }
 
     checkCollisions();
+    updateEngineSound();
 }
 
 function drawAirport() {
@@ -522,13 +635,8 @@ function drawMessage(title, subtitle) {
 function draw() {
     drawAirport();
 
-    for (const vehicle of trafficVehicles) {
-        drawTrafficVehicle(vehicle);
-    }
-
-    for (const plane of aircraft) {
-        drawAircraft(plane);
-    }
+    for (const vehicle of trafficVehicles) drawTrafficVehicle(vehicle);
+    for (const plane of aircraft) drawAircraft(plane);
 
     drawTug();
     drawHUD();
