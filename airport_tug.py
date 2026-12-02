@@ -18,8 +18,8 @@ body {
     font-family: Arial, sans-serif;
     text-align: center;
 }
-h1 { margin: 12px 0; color: #38bdf8; }
-#gameContainer { position: relative; width: 960px; margin: auto; }
+h1 { color: #38bdf8; margin: 12px; }
+#gameContainer { width: 960px; margin: auto; }
 canvas {
     display: block;
     background: #263746;
@@ -38,35 +38,36 @@ button {
     font-weight: bold;
 }
 button:hover { background: #0369a1; }
-#menu, #instructions {
+.panel {
     position: fixed;
     z-index: 5;
     top: 50%;
     left: 50%;
     transform: translate(-50%, -50%);
-    width: 380px;
+    width: 390px;
     padding: 28px;
     border: 2px solid #38bdf8;
     border-radius: 14px;
     background: #0f172a;
     box-shadow: 0 0 30px #000;
 }
-#instructions { display: none; }
-#menu p, #instructions p { line-height: 1.6; color: #cbd5e1; }
+.panel p { line-height: 1.6; color: #cbd5e1; }
+#menu, #instructions, #pausePanel { display: none; }
+#menu { display: block; }
 </style>
 </head>
 <body>
 
 <h1>G0774 AIRPORT TUG</h1>
 
-<div id="menu">
+<div id="menu" class="panel">
     <h2>Welcome to Airport Tug!</h2>
     <p>Transport aircraft safely to their parking zones.</p>
     <button onclick="startGame()">PLAY GAME</button>
     <button onclick="showInstructions()">INSTRUCTIONS</button>
 </div>
 
-<div id="instructions">
+<div id="instructions" class="panel">
     <h2>How to Play</h2>
     <p>W / Up Arrow – Move forward</p>
     <p>S / Down Arrow – Reverse</p>
@@ -74,19 +75,28 @@ button:hover { background: #0369a1; }
     <p>H – Toggle tow hook</p>
     <p>E – Attach or detach aircraft</p>
     <p>Space – Brake</p>
-    <p>Park aircraft inside the marked zones to earn points.</p>
+    <p>P – Pause or resume</p>
     <button onclick="closeInstructions()">BACK</button>
 </div>
 
+<div id="pausePanel" class="panel">
+    <h2>GAME PAUSED</h2>
+    <p>Your game progress is saved while paused.</p>
+    <button onclick="resumeGame()">RESUME</button>
+    <button onclick="resetGame()">RESTART</button>
+    <button onclick="goToMenu()">MAIN MENU</button>
+</div>
+
 <div id="gameContainer">
-<canvas id="game" width="960" height="540"></canvas>
+    <canvas id="game" width="960" height="540"></canvas>
 </div>
 
 <div id="controls">
     <button onclick="startGame()">Start / Resume</button>
+    <button onclick="pauseGame()">Pause</button>
     <button onclick="resetGame()">Restart Game</button>
     <button onclick="toggleSound()">Sound ON</button>
-    <p>Move: WASD / Arrow Keys | Hook: H | Attach/Park: E | Brake: Space | Pause: P</p>
+    <p>Move: WASD / Arrows | Hook: H | Attach/Park: E | Brake: Space | Pause: P</p>
 </div>
 
 <script>
@@ -94,6 +104,7 @@ const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 
 let gameStarted = false;
+let paused = false;
 let gameOver = false;
 let gameCompleted = false;
 let soundOn = true;
@@ -153,6 +164,12 @@ function resetAircraftForLevel() {
     createTraffic();
 }
 
+function hidePanels() {
+    document.getElementById("menu").style.display = "none";
+    document.getElementById("instructions").style.display = "none";
+    document.getElementById("pausePanel").style.display = "none";
+}
+
 function resetGame() {
     level = 1;
     parkedCount = 0;
@@ -162,24 +179,55 @@ function resetGame() {
     gameOver = false;
     gameCompleted = false;
     gameStarted = false;
+    paused = false;
     collisionCooldown = 0;
     message = "";
+    messageTimer = 0;
+
     resetAircraftForLevel();
+    hidePanels();
     document.getElementById("menu").style.display = "block";
-    document.getElementById("instructions").style.display = "none";
+    document.getElementById("menu").querySelector("h2").textContent =
+        "Welcome to Airport Tug!";
 }
 
 function startGame() {
     if (gameOver || gameCompleted) resetGame();
 
+    hidePanels();
     gameStarted = true;
-    document.getElementById("menu").style.display = "none";
-    document.getElementById("instructions").style.display = "none";
+    paused = false;
     initializeAudio();
 }
 
+function pauseGame() {
+    if (!gameStarted || gameOver || gameCompleted) return;
+
+    gameStarted = false;
+    paused = true;
+    document.getElementById("pausePanel").style.display = "block";
+}
+
+function resumeGame() {
+    if (!paused) return;
+
+    hidePanels();
+    paused = false;
+    gameStarted = true;
+    lastTime = performance.now();
+}
+
+function goToMenu() {
+    gameStarted = false;
+    paused = false;
+    gameOver = false;
+    gameCompleted = false;
+    hidePanels();
+    document.getElementById("menu").style.display = "block";
+}
+
 function showInstructions() {
-    document.getElementById("menu").style.display = "none";
+    hidePanels();
     document.getElementById("instructions").style.display = "block";
 }
 
@@ -190,7 +238,7 @@ function closeInstructions() {
 
 function toggleSound() {
     soundOn = !soundOn;
-    document.querySelector("#controls button:nth-child(3)").textContent =
+    document.querySelector("#controls button:nth-child(4)").textContent =
         soundOn ? "Sound ON" : "Sound OFF";
 }
 
@@ -227,26 +275,29 @@ const keys = {};
 
 document.addEventListener("keydown", function(event) {
     const key = event.key.toLowerCase();
-    keys[key] = true;
 
     if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
         event.preventDefault();
     }
 
-    if (key === "p" && gameStarted) {
-        gameStarted = false;
-        document.getElementById("menu").style.display = "block";
-        document.getElementById("menu").querySelector("h2").textContent = "Game Paused";
+    if (key === "p") {
+        if (gameStarted) pauseGame();
+        else if (paused) resumeGame();
+        return;
     }
 
-    if (key === "h" && gameStarted) {
+    if (!gameStarted) return;
+
+    keys[key] = true;
+
+    if (key === "h") {
         hookEnabled = !hookEnabled;
         playSound(500);
         message = hookEnabled ? "Tow hook enabled" : "Tow hook disabled";
         messageTimer = 1.5;
     }
 
-    if (key === "e" && gameStarted) {
+    if (key === "e") {
         toggleAircraftAttachment();
     }
 });
@@ -304,7 +355,6 @@ function tryParkAircraft() {
         if (distance < 75) {
             attachedPlane.parked = true;
             parkedCount++;
-
             totalScore += 100;
             playSound(850);
 
@@ -348,9 +398,10 @@ function getRating() {
 }
 
 function update(delta) {
-    if (!gameStarted || gameOver || gameCompleted) return;
+    if (!gameStarted || paused || gameOver || gameCompleted) return;
 
     timeLeft -= delta;
+
     if (timeLeft <= 0) {
         timeLeft = 0;
         gameOver = true;
@@ -551,18 +602,18 @@ function drawHUD() {
     ctx.fillText("HOOK: " + (hookEnabled ? "ON" : "OFF"), 25, 260);
 }
 
-function drawMessage(text, subtext = "") {
+function drawMessage(title, subtitle = "") {
     ctx.fillStyle = "rgba(0,0,0,0.75)";
     ctx.fillRect(210, 190, 540, 145);
 
     ctx.fillStyle = "#38bdf8";
     ctx.textAlign = "center";
     ctx.font = "bold 30px Arial";
-    ctx.fillText(text, 480, 245);
+    ctx.fillText(title, 480, 245);
 
     ctx.fillStyle = "white";
     ctx.font = "18px Arial";
-    ctx.fillText(subtext, 480, 285);
+    ctx.fillText(subtitle, 480, 285);
     ctx.textAlign = "left";
 }
 
@@ -575,7 +626,7 @@ function draw() {
     drawTug();
     drawHUD();
 
-    if (!gameStarted && !gameOver && !gameCompleted) {
+    if (!gameStarted) {
         ctx.fillStyle = "rgba(0,0,0,0.25)";
         ctx.fillRect(0, 0, 960, 540);
     }
