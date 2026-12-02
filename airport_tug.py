@@ -49,7 +49,6 @@ button:hover { background: #1d4ed8; }
 <p id="status">Level 1 - Ready</p>
 
 <canvas id="game" width="960" height="540"></canvas>
-
 <button onclick="startGame()">Start / Resume</button>
 <button onclick="resetGame()">Restart Game</button>
 
@@ -84,6 +83,12 @@ let attachedPlane = null;
 
 const aircraft = [];
 
+const trafficVehicles = [
+    { x: 300, y: 300, speed: 1.1, direction: 1, color: "#38bdf8" },
+    { x: 700, y: 350, speed: 0.9, direction: -1, color: "#a3e635" },
+    { x: 500, y: 245, speed: 0.7, direction: 1, color: "#c084fc" }
+];
+
 function createAircraft() {
     aircraft.length = 0;
 
@@ -109,8 +114,16 @@ function createAircraft() {
     });
 }
 
+function resetTraffic() {
+    trafficVehicles[0].x = 300;
+    trafficVehicles[1].x = 700;
+    trafficVehicles[2].x = 500;
+}
+
 function resetAircraftForLevel() {
     createAircraft();
+    resetTraffic();
+
     parkedCount = 0;
     attachedPlane = null;
     hookEnabled = false;
@@ -122,9 +135,8 @@ function resetAircraftForLevel() {
 }
 
 function startGame() {
-    if (gameOver || gameCompleted) {
-        resetGame();
-    }
+    if (gameOver || gameCompleted) resetGame();
+
     gameStarted = true;
     statusText.textContent = "Level " + currentLevel + " - Game Running";
 }
@@ -177,7 +189,6 @@ function getHookPosition() {
 
 function findNearbyPlane() {
     const hook = getHookPosition();
-
     let nearest = null;
     let nearestDistance = 65;
 
@@ -208,18 +219,16 @@ function toggleAircraftAttachment() {
 
     const plane = findNearbyPlane();
 
-    if (plane) {
-        attachedPlane = plane;
-    }
+    if (plane) attachedPlane = plane;
 }
 
 function tryParkAircraft(plane) {
-    const parkingZones = [
+    const zones = [
         { x: 120, y: 440, radius: 75 },
         { x: 840, y: 440, radius: 75 }
     ];
 
-    for (const zone of parkingZones) {
+    for (const zone of zones) {
         if (distance(plane.x, plane.y, zone.x, zone.y) < zone.radius) {
             plane.parked = true;
             parkedCount++;
@@ -237,16 +246,30 @@ function checkLevelProgress() {
     if (parkedCount >= target) {
         if (currentLevel < 5) {
             currentLevel++;
-
             resetAircraftForLevel();
             timeLeft = levelTimes[currentLevel - 1];
-
             statusText.textContent =
                 "Level " + currentLevel + " - New aircraft ready!";
         } else {
             gameCompleted = true;
             gameStarted = false;
             statusText.textContent = "Congratulations! All 5 Levels Completed!";
+        }
+    }
+}
+
+function updateTraffic(delta) {
+    for (const vehicle of trafficVehicles) {
+        vehicle.x += vehicle.speed * vehicle.direction * delta * 60;
+
+        if (vehicle.x > 900) {
+            vehicle.x = 900;
+            vehicle.direction = -1;
+        }
+
+        if (vehicle.x < 60) {
+            vehicle.x = 60;
+            vehicle.direction = 1;
         }
     }
 }
@@ -264,22 +287,15 @@ function update(delta) {
         return;
     }
 
+    updateTraffic(delta);
+
     const acceleration = 0.08;
-    const friction = 0.97;
 
-    if (keys["w"] || keys["arrowup"]) {
-        tug.speed += acceleration;
-    }
+    if (keys["w"] || keys["arrowup"]) tug.speed += acceleration;
+    if (keys["s"] || keys["arrowdown"]) tug.speed -= acceleration;
+    if (keys[" "]) tug.speed *= 0.88;
 
-    if (keys["s"] || keys["arrowdown"]) {
-        tug.speed -= acceleration;
-    }
-
-    if (keys[" "]) {
-        tug.speed *= 0.88;
-    }
-
-    tug.speed *= friction;
+    tug.speed *= 0.97;
 
     const maxSpeed = attachedPlane ? 1.7 : tug.maxSpeed;
     tug.speed = Math.max(-1.8, Math.min(maxSpeed, tug.speed));
@@ -287,13 +303,8 @@ function update(delta) {
     if (Math.abs(tug.speed) > 0.05) {
         const steering = 0.045 * Math.sign(tug.speed);
 
-        if (keys["a"] || keys["arrowleft"]) {
-            tug.angle -= steering;
-        }
-
-        if (keys["d"] || keys["arrowright"]) {
-            tug.angle += steering;
-        }
+        if (keys["a"] || keys["arrowleft"]) tug.angle -= steering;
+        if (keys["d"] || keys["arrowright"]) tug.angle += steering;
     }
 
     tug.x += Math.cos(tug.angle) * tug.speed;
@@ -315,37 +326,30 @@ function drawAirport() {
     ctx.fillStyle = "#64748b";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Airport apron markings
     ctx.strokeStyle = "#e2e8f0";
     ctx.lineWidth = 3;
     ctx.setLineDash([18, 14]);
-
     ctx.beginPath();
     ctx.moveTo(0, 270);
     ctx.lineTo(960, 270);
     ctx.stroke();
-
     ctx.setLineDash([]);
 
-    // Terminal building
     ctx.fillStyle = "#334155";
     ctx.fillRect(0, 0, 960, 85);
 
     ctx.fillStyle = "#94a3b8";
     ctx.fillRect(0, 75, 960, 12);
 
-    // Terminal windows
     for (let x = 25; x < 950; x += 65) {
         ctx.fillStyle = "#7dd3fc";
         ctx.fillRect(x, 20, 42, 35);
     }
 
-    // Gates
     drawGate(190, 115, "GATE A");
     drawGate(480, 115, "GATE B");
     drawGate(770, 115, "GATE C");
 
-    // Parking areas
     drawParkingZone(120, 440, "PARK A");
     drawParkingZone(840, 440, "PARK B");
 }
@@ -381,15 +385,12 @@ function drawAircraft(plane) {
     ctx.translate(plane.x, plane.y);
     ctx.rotate(plane.angle);
 
-    // Wings
     ctx.fillStyle = plane.color;
     ctx.fillRect(-13, -35, 26, 70);
 
-    // Body
     ctx.fillStyle = "#e2e8f0";
     ctx.fillRect(-7, -48, 14, 95);
 
-    // Nose
     ctx.beginPath();
     ctx.moveTo(-7, -48);
     ctx.lineTo(0, -62);
@@ -397,9 +398,27 @@ function drawAircraft(plane) {
     ctx.closePath();
     ctx.fill();
 
-    // Tail
     ctx.fillStyle = "#94a3b8";
     ctx.fillRect(-20, 32, 40, 10);
+
+    ctx.restore();
+}
+
+function drawTrafficVehicle(vehicle) {
+    ctx.save();
+    ctx.translate(vehicle.x, vehicle.y);
+
+    ctx.fillStyle = vehicle.color;
+    ctx.fillRect(-19, -11, 38, 22);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-9, -8, 18, 16);
+
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(-15, -14, 9, 4);
+    ctx.fillRect(6, -14, 9, 4);
+    ctx.fillRect(-15, 10, 9, 4);
+    ctx.fillRect(6, 10, 9, 4);
 
     ctx.restore();
 }
@@ -409,29 +428,24 @@ function drawTug() {
     ctx.translate(tug.x, tug.y);
     ctx.rotate(tug.angle);
 
-    // Tug body
     ctx.fillStyle = "#f97316";
     ctx.fillRect(-22, -28, 44, 56);
 
-    // Cabin
     ctx.fillStyle = "#0f172a";
     ctx.fillRect(-16, -18, 32, 20);
 
-    // Wheels
     ctx.fillStyle = "#111827";
     ctx.fillRect(-27, -20, 7, 15);
     ctx.fillRect(20, -20, 7, 15);
     ctx.fillRect(-27, 12, 7, 15);
     ctx.fillRect(20, 12, 7, 15);
 
-    // Front lights
     ctx.fillStyle = "#fef08a";
     ctx.fillRect(-15, -30, 9, 5);
     ctx.fillRect(6, -30, 9, 5);
 
     ctx.restore();
 
-    // Tow hook
     const hook = getHookPosition();
 
     ctx.beginPath();
@@ -453,7 +467,7 @@ function drawHUD() {
     const target = levelTargets[currentLevel - 1] || 3;
 
     ctx.fillStyle = "rgba(15,23,42,0.9)";
-    ctx.fillRect(12, 95, 225, 125);
+    ctx.fillRect(12, 95, 225, 145);
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 16px Arial";
@@ -462,11 +476,10 @@ function drawHUD() {
     ctx.fillText("Time: " + Math.ceil(timeLeft) + " sec", 25, 174);
     ctx.fillText("Hook: " + (hookEnabled ? "ON" : "OFF"), 25, 201);
 
-    ctx.fillStyle = "#ffffff";
     ctx.font = "14px Arial";
     ctx.fillText(
         attachedPlane ? "Aircraft: Towing" : "Aircraft: Not attached",
-        25, 240
+        25, 228
     );
 }
 
@@ -487,6 +500,10 @@ function drawMessage(title, subtitle) {
 
 function draw() {
     drawAirport();
+
+    for (const vehicle of trafficVehicles) {
+        drawTrafficVehicle(vehicle);
+    }
 
     for (const plane of aircraft) {
         drawAircraft(plane);
@@ -519,7 +536,6 @@ function gameLoop(timestamp) {
 createAircraft();
 requestAnimationFrame(gameLoop);
 </script>
-
 </body>
 </html>
 """
@@ -534,9 +550,6 @@ class GameHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
-def open_browser():
-    webbrowser.open("http://localhost:8774")
-
 def run_server():
     server = None
 
@@ -544,10 +557,13 @@ def run_server():
         try:
             server = ThreadingHTTPServer(("127.0.0.1", port), GameHandler)
             print(f"G0774 Airport Tug running at http://localhost:{port}")
-            threading.Timer(1, lambda: webbrowser.open(
-                f"http://localhost:{port}"
-            )).start()
+
+            threading.Timer(
+                1,
+                lambda p=port: webbrowser.open(f"http://localhost:{p}")
+            ).start()
             break
+
         except OSError:
             continue
 
