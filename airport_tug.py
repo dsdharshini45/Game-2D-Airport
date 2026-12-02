@@ -69,9 +69,9 @@ let gameStarted = true;
 const keys = {};
 
 const planes = [
-    {x: 270, y: 440, size: "s", color: "#38bdf8", scale: 0.7},
-    {x: 680, y: 440, size: "m", color: "#f472b6", scale: 1},
-    {x: 460, y: 360, size: "l", color: "#a3e635", scale: 1.3}
+    {x: 270, y: 440, size: "s", color: "#38bdf8", scale: 0.7, angle: 0},
+    {x: 680, y: 440, size: "m", color: "#f472b6", scale: 1, angle: 0},
+    {x: 460, y: 360, size: "l", color: "#a3e635", scale: 1.3, angle: 0}
 ];
 
 document.addEventListener("keydown", function(e) {
@@ -80,10 +80,7 @@ document.addEventListener("keydown", function(e) {
 
     if (key === "h" && !e.repeat) {
         hookConnected = !hookConnected;
-
-        if (!hookConnected) {
-            attachedPlane = null;
-        }
+        if (!hookConnected) attachedPlane = null;
     }
 
     if (key === "e" && !e.repeat) {
@@ -142,6 +139,7 @@ function drawGate(x, y, label) {
 function drawPlane(plane) {
     ctx.save();
     ctx.translate(plane.x, plane.y);
+    ctx.rotate(plane.angle);
     ctx.scale(plane.scale, plane.scale);
 
     ctx.fillStyle = plane.color;
@@ -220,9 +218,8 @@ function findNearbyPlane() {
 
         const dx = plane.x - hook.x;
         const dy = plane.y - hook.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
 
-        if (distance < 65) {
+        if (Math.sqrt(dx * dx + dy * dy) < 65) {
             return plane;
         }
     }
@@ -236,30 +233,41 @@ function toggleAircraftAttachment() {
         return;
     }
 
-    if (!hookConnected) {
-        return;
-    }
+    if (!hookConnected) return;
 
     const nearby = findNearbyPlane();
 
     if (nearby) {
         attachedPlane = nearby;
+        attachedPlane.angle = tug.angle;
     }
 }
 
-function updateAttachedPlane() {
+function updateAttachedPlane(dt) {
     if (!attachedPlane) return;
 
-    const hook = getHookPosition();
+    // Aircraft follows behind the tug with a smooth movement.
+    const targetX = tug.x - Math.cos(tug.angle) * 105;
+    const targetY = tug.y - Math.sin(tug.angle) * 105;
 
-    attachedPlane.x = hook.x - Math.cos(tug.angle) * 18;
-    attachedPlane.y = hook.y - Math.sin(tug.angle) * 18;
+    const followSpeed = Math.min(1, dt * 5);
+
+    attachedPlane.x += (targetX - attachedPlane.x) * followSpeed;
+    attachedPlane.y += (targetY - attachedPlane.y) * followSpeed;
+
+    // Smoothly rotate the aircraft to follow the tug.
+    let angleDifference = tug.angle - attachedPlane.angle;
+
+    while (angleDifference > Math.PI) angleDifference -= Math.PI * 2;
+    while (angleDifference < -Math.PI) angleDifference += Math.PI * 2;
+
+    attachedPlane.angle += angleDifference * followSpeed;
 }
 
 function updateTug(dt) {
-    const acceleration = 230;
-    const maxSpeed = 165;
-    const reverseSpeed = -80;
+    const acceleration = attachedPlane ? 120 : 230;
+    const maxSpeed = attachedPlane ? 85 : 165;
+    const reverseSpeed = -60;
 
     if (keys["arrowup"] || keys["w"]) {
         tug.speed += acceleration * dt;
@@ -269,7 +277,10 @@ function updateTug(dt) {
         tug.speed *= Math.pow(0.04, dt);
     }
 
-    tug.speed = Math.max(reverseSpeed, Math.min(maxSpeed, tug.speed));
+    tug.speed = Math.max(
+        reverseSpeed,
+        Math.min(maxSpeed, tug.speed)
+    );
 
     if (keys[" "]) {
         tug.speed *= Math.pow(0.01, dt);
@@ -277,13 +288,14 @@ function updateTug(dt) {
 
     if (Math.abs(tug.speed) > 2) {
         const direction = tug.speed >= 0 ? 1 : -1;
+        const steering = attachedPlane ? 1.5 : 2.3;
 
         if (keys["arrowleft"] || keys["a"]) {
-            tug.angle -= 2.3 * dt * direction;
+            tug.angle -= steering * dt * direction;
         }
 
         if (keys["arrowright"] || keys["d"]) {
-            tug.angle += 2.3 * dt * direction;
+            tug.angle += steering * dt * direction;
         }
     }
 
@@ -293,12 +305,12 @@ function updateTug(dt) {
     tug.x = Math.max(30, Math.min(930, tug.x));
     tug.y = Math.max(160, Math.min(510, tug.y));
 
-    updateAttachedPlane();
+    updateAttachedPlane(dt);
 }
 
 function drawHUD() {
     ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
-    ctx.fillRect(15, 15, 260, 115);
+    ctx.fillRect(15, 15, 270, 125);
 
     ctx.font = "15px Arial";
     ctx.fillStyle = "white";
@@ -309,13 +321,18 @@ function drawHUD() {
 
     ctx.fillStyle = attachedPlane ? "#4ade80" : "#cbd5e1";
     ctx.fillText(
-        "Aircraft: " + (attachedPlane ? "ATTACHED" : "NOT ATTACHED"),
+        "Aircraft: " + (attachedPlane ? "TOWING" : "NOT ATTACHED"),
         28, 90
     );
 
     ctx.fillStyle = "#cbd5e1";
     ctx.font = "13px Arial";
     ctx.fillText("H: Hook | E: Attach / Detach", 28, 115);
+
+    if (attachedPlane) {
+        ctx.fillStyle = "#4ade80";
+        ctx.fillText("TOWING MODE: SLOW SPEED", 28, 132);
+    }
 }
 
 function draw() {
@@ -325,14 +342,10 @@ function draw() {
     drawTug();
     drawHUD();
 
-    if (hookConnected && !attachedPlane) {
-        const nearby = findNearbyPlane();
-
-        if (nearby) {
-            ctx.fillStyle = "#4ade80";
-            ctx.font = "16px Arial";
-            ctx.fillText("Press E to attach aircraft", 350, 170);
-        }
+    if (hookConnected && !attachedPlane && findNearbyPlane()) {
+        ctx.fillStyle = "#4ade80";
+        ctx.font = "16px Arial";
+        ctx.fillText("Press E to attach aircraft", 350, 170);
     }
 }
 
@@ -343,9 +356,7 @@ function gameLoop(timestamp) {
     previousTime = timestamp;
     dt = Math.min(dt || 0, 0.04);
 
-    if (gameStarted) {
-        updateTug(dt);
-    }
+    if (gameStarted) updateTug(dt);
 
     draw();
     requestAnimationFrame(gameLoop);
@@ -366,10 +377,15 @@ function resetGame() {
 
     planes[0].x = 270;
     planes[0].y = 440;
+    planes[0].angle = 0;
+
     planes[1].x = 680;
     planes[1].y = 440;
+    planes[1].angle = 0;
+
     planes[2].x = 460;
     planes[2].y = 360;
+    planes[2].angle = 0;
 
     gameStarted = true;
 }
