@@ -52,8 +52,8 @@ button:hover { background: #0369a1; }
     box-shadow: 0 0 30px #000;
 }
 .panel p { line-height: 1.6; color: #cbd5e1; }
-#menu, #instructions, #pausePanel { display: none; }
 #menu { display: block; }
+#instructions, #pausePanel { display: none; }
 </style>
 </head>
 <body>
@@ -76,12 +76,12 @@ button:hover { background: #0369a1; }
     <p>E – Attach or detach aircraft</p>
     <p>Space – Brake</p>
     <p>P – Pause or resume</p>
+    <p>Visit the FUEL STATION to refill fuel.</p>
     <button onclick="closeInstructions()">BACK</button>
 </div>
 
 <div id="pausePanel" class="panel">
     <h2>GAME PAUSED</h2>
-    <p>Your game progress is saved while paused.</p>
     <button onclick="resumeGame()">RESUME</button>
     <button onclick="resetGame()">RESTART</button>
     <button onclick="goToMenu()">MAIN MENU</button>
@@ -115,6 +115,7 @@ let parkedCount = 0;
 let totalScore = 0;
 let collisionCount = 0;
 let timeLeft = 90;
+let fuel = 100;
 let lastTime = performance.now();
 let collisionCooldown = 0;
 let message = "";
@@ -122,6 +123,8 @@ let messageTimer = 0;
 
 const levelTargets = [1, 1, 2, 2, 3];
 const levelTimes = [90, 100, 110, 120, 130];
+
+const fuelStation = { x: 480, y: 465, radius: 55 };
 
 let tug = {
     x: 480,
@@ -176,6 +179,7 @@ function resetGame() {
     totalScore = 0;
     collisionCount = 0;
     timeLeft = levelTimes[0];
+    fuel = 100;
     gameOver = false;
     gameCompleted = false;
     gameStarted = false;
@@ -397,6 +401,24 @@ function getRating() {
     return "BRONZE";
 }
 
+function refillFuel() {
+    const distance = Math.hypot(
+        tug.x - fuelStation.x,
+        tug.y - fuelStation.y
+    );
+
+    if (distance <= fuelStation.radius + 25) {
+        fuel = 100;
+        tug.speed = 0;
+        message = "Fuel tank refilled!";
+        messageTimer = 2;
+        playSound(750);
+    } else {
+        message = "Move closer to the fuel station!";
+        messageTimer = 2;
+    }
+}
+
 function update(delta) {
     if (!gameStarted || paused || gameOver || gameCompleted) return;
 
@@ -413,9 +435,21 @@ function update(delta) {
     if (collisionCooldown > 0) collisionCooldown -= delta;
     if (messageTimer > 0) messageTimer -= delta;
 
-    if (keys["arrowup"] || keys["w"]) {
+    const movingForward = keys["arrowup"] || keys["w"];
+    const movingBackward = keys["arrowdown"] || keys["s"];
+
+    if ((movingForward || movingBackward) && fuel > 0) {
+        fuel -= delta * 1.2;
+        fuel = Math.max(0, fuel);
+    }
+
+    if (fuel <= 0) {
+        tug.speed *= 0.9;
+        message = "OUT OF FUEL! Visit the fuel station";
+        messageTimer = 0.5;
+    } else if (movingForward) {
         tug.speed += 0.08;
-    } else if (keys["arrowdown"] || keys["s"]) {
+    } else if (movingBackward) {
         tug.speed -= 0.07;
     } else {
         tug.speed *= 0.97;
@@ -424,9 +458,9 @@ function update(delta) {
     const speedLimit = attachedPlane ? 1.7 : tug.maxSpeed;
     tug.speed = Math.max(-1.5, Math.min(speedLimit, tug.speed));
 
-    if (keys[" "]) tug.speed *= 0.85;
+    if (keys[" "] || fuel <= 0) tug.speed *= 0.85;
 
-    if (Math.abs(tug.speed) > 0.05) {
+    if (Math.abs(tug.speed) > 0.05 && fuel > 0) {
         if (keys["arrowleft"] || keys["a"]) {
             tug.angle -= 0.045 * Math.sign(tug.speed);
         }
@@ -500,12 +534,7 @@ function drawAirport() {
 
     drawParkingZone(120, 440, "PARK A");
     drawParkingZone(840, 440, "PARK B");
-
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "bold 15px Arial";
-    ctx.fillText("GATE A", 120, 125);
-    ctx.fillText("GATE B", 450, 125);
-    ctx.fillText("GATE C", 780, 125);
+    drawFuelStation();
 }
 
 function drawParkingZone(x, y, label) {
@@ -522,6 +551,28 @@ function drawParkingZone(x, y, label) {
     ctx.fillStyle = "#86efac";
     ctx.font = "bold 15px Arial";
     ctx.fillText(label, x - 28, y + 5);
+}
+
+function drawFuelStation() {
+    ctx.fillStyle = "#facc15";
+    ctx.fillRect(fuelStation.x - 28, fuelStation.y - 22, 56, 44);
+
+    ctx.fillStyle = "#111827";
+    ctx.fillRect(fuelStation.x - 16, fuelStation.y - 12, 32, 24);
+
+    ctx.fillStyle = "white";
+    ctx.font = "bold 12px Arial";
+    ctx.fillText("FUEL", fuelStation.x - 15, fuelStation.y + 4);
+
+    ctx.strokeStyle = "#facc15";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(fuelStation.x, fuelStation.y, fuelStation.radius, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "#fde68a";
+    ctx.font = "bold 13px Arial";
+    ctx.fillText("FUEL STATION", fuelStation.x - 45, fuelStation.y + 42);
 }
 
 function drawAircraft(plane) {
@@ -590,7 +641,7 @@ function drawTraffic() {
 
 function drawHUD() {
     ctx.fillStyle = "rgba(15,23,42,0.9)";
-    ctx.fillRect(12, 110, 225, 165);
+    ctx.fillRect(12, 110, 245, 190);
 
     ctx.fillStyle = "white";
     ctx.font = "bold 16px Arial";
@@ -600,6 +651,16 @@ function drawHUD() {
     ctx.fillText("SCORE: " + totalScore, 25, 210);
     ctx.fillText("COLLISIONS: " + collisionCount, 25, 235);
     ctx.fillText("HOOK: " + (hookEnabled ? "ON" : "OFF"), 25, 260);
+
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(25, 274, 190, 12);
+
+    ctx.fillStyle = fuel > 25 ? "#22c55e" : "#ef4444";
+    ctx.fillRect(25, 274, 190 * (fuel / 100), 12);
+
+    ctx.fillStyle = "white";
+    ctx.font = "bold 12px Arial";
+    ctx.fillText("FUEL: " + Math.ceil(fuel) + "%", 25, 298);
 }
 
 function drawMessage(title, subtitle = "") {
@@ -635,6 +696,10 @@ function draw() {
         drawMessage(message);
     }
 
+    if (fuel <= 20 && fuel > 0 && gameStarted) {
+        drawMessage("LOW FUEL WARNING", "Visit the fuel station to refill");
+    }
+
     if (gameOver) {
         drawMessage(
             "TIME'S UP!",
@@ -662,6 +727,30 @@ function gameLoop(now) {
 
 createAircraft();
 createTraffic();
+
+canvas.addEventListener("click", function() {
+    if (!gameStarted) return;
+
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = (event.clientX - rect.left) * canvas.width / rect.width;
+    const mouseY = (event.clientY - rect.top) * canvas.height / rect.height;
+
+    const distance = Math.hypot(
+        mouseX - fuelStation.x,
+        mouseY - fuelStation.y
+    );
+
+    if (distance < fuelStation.radius) {
+        refillFuel();
+    }
+});
+
+document.addEventListener("keydown", function(event) {
+    if (event.key.toLowerCase() === "r" && gameStarted) {
+        refillFuel();
+    }
+});
+
 requestAnimationFrame(gameLoop);
 </script>
 </body>
