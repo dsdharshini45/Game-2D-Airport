@@ -11,6 +11,7 @@ HTML = r"""
 <title>G0774 Airport Tug</title>
 <style>
 * { box-sizing: border-box; }
+
 body {
     margin: 0;
     background: #101827;
@@ -18,8 +19,17 @@ body {
     font-family: Arial, sans-serif;
     text-align: center;
 }
-h1 { margin: 12px 0 5px; color: #60a5fa; }
-p { margin: 5px; color: #cbd5e1; }
+
+h1 {
+    margin: 12px 0 5px;
+    color: #60a5fa;
+}
+
+p {
+    margin: 5px;
+    color: #cbd5e1;
+}
+
 canvas {
     display: block;
     margin: 12px auto;
@@ -28,6 +38,7 @@ canvas {
     border: 3px solid #94a3b8;
     border-radius: 10px;
 }
+
 button {
     padding: 10px 22px;
     margin: 5px;
@@ -38,25 +49,106 @@ button {
     font-size: 15px;
     cursor: pointer;
 }
-button:hover { background: #1d4ed8; }
-#status { color: #facc15; font-weight: bold; }
+
+button:hover {
+    background: #1d4ed8;
+}
+
+#status {
+    color: #facc15;
+    font-weight: bold;
+}
+
+#menu {
+    position: absolute;
+    z-index: 5;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(440px, 90%);
+    padding: 28px;
+    background: rgba(15, 23, 42, 0.97);
+    border: 2px solid #60a5fa;
+    border-radius: 15px;
+    box-shadow: 0 10px 35px rgba(0,0,0,0.5);
+}
+
+#menu h2 {
+    color: #facc15;
+    font-size: 28px;
+}
+
+#menu button {
+    display: block;
+    width: 85%;
+    margin: 12px auto;
+}
+
+#instructions {
+    display: none;
+    position: absolute;
+    z-index: 6;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(440px, 90%);
+    padding: 25px;
+    background: #1e293b;
+    border: 2px solid #38bdf8;
+    border-radius: 12px;
+}
+
+#instructions p {
+    text-align: left;
+    line-height: 1.7;
+}
+
+#instructions button {
+    width: 80%;
+}
 </style>
 </head>
+
 <body>
 
 <h1>G0774 Airport Tug</h1>
-<p>WASD / Arrow Keys: Move | H: Tow Hook | E: Attach / Park | Space: Brake</p>
-<p id="status">Level 1 - Ready</p>
+<p>Airport Aircraft Towing Simulation Game</p>
+<p id="status">Welcome to G0774 Airport Tug</p>
+
+<div id="menu">
+    <h2>G0774 AIRPORT TUG</h2>
+    <p>Welcome, Airport Tug Driver!</p>
+    <p>Complete five levels by towing aircraft safely to parking zones.</p>
+
+    <button onclick="startGame()">PLAY GAME</button>
+    <button onclick="showInstructions()">INSTRUCTIONS</button>
+    <button onclick="toggleSound()" id="soundButton">SOUND: ON</button>
+</div>
+
+<div id="instructions">
+    <h2>HOW TO PLAY</h2>
+    <p><b>W / Up Arrow:</b> Move forward</p>
+    <p><b>S / Down Arrow:</b> Reverse</p>
+    <p><b>A / Left Arrow:</b> Turn left</p>
+    <p><b>D / Right Arrow:</b> Turn right</p>
+    <p><b>H:</b> Activate or deactivate tow hook</p>
+    <p><b>E:</b> Attach or detach aircraft</p>
+    <p><b>Space:</b> Brake</p>
+    <p>Take aircraft to the green parking zones. Avoid moving service vehicles!</p>
+    <button onclick="hideInstructions()">BACK TO MENU</button>
+</div>
 
 <canvas id="game" width="960" height="540"></canvas>
+
 <button onclick="startGame()">Start / Resume</button>
 <button onclick="resetGame()">Restart Game</button>
-<button onclick="toggleSound()" id="soundButton">Sound: ON</button>
 
 <script>
 const canvas = document.getElementById("game");
 const ctx = canvas.getContext("2d");
 const statusText = document.getElementById("status");
+const menu = document.getElementById("menu");
+const instructions = document.getElementById("instructions");
 const soundButton = document.getElementById("soundButton");
 
 const levelTargets = [1, 1, 2, 2, 3];
@@ -65,10 +157,12 @@ const levelTimes = [90, 100, 110, 120, 130];
 let currentLevel = 1;
 let parkedCount = 0;
 let timeLeft = 90;
-let gameStarted = true;
+
+let gameStarted = false;
 let gameOver = false;
 let gameCompleted = false;
 let lastTime = 0;
+
 let collisionMessageTime = 0;
 let collisionCooldown = 0;
 let soundEnabled = true;
@@ -98,7 +192,7 @@ const trafficVehicles = [
     { x: 500, y: 245, speed: 0.7, direction: 1, color: "#c084fc" }
 ];
 
-// Sound system
+// Audio functions
 function initializeAudio() {
     if (!soundEnabled || audioContext) return;
 
@@ -172,7 +266,7 @@ function updateEngineSound() {
 
 function toggleSound() {
     soundEnabled = !soundEnabled;
-    soundButton.textContent = soundEnabled ? "Sound: ON" : "Sound: OFF";
+    soundButton.textContent = soundEnabled ? "SOUND: ON" : "SOUND: OFF";
 
     if (soundEnabled) {
         initializeAudio();
@@ -186,12 +280,50 @@ function toggleSound() {
     }
 }
 
+// Menu functions
+function showInstructions() {
+    menu.style.display = "none";
+    instructions.style.display = "block";
+}
+
+function hideInstructions() {
+    instructions.style.display = "none";
+    menu.style.display = "block";
+}
+
+function startGame() {
+    initializeAudio();
+
+    if (gameOver || gameCompleted) {
+        resetGame();
+    }
+
+    menu.style.display = "none";
+    instructions.style.display = "none";
+
+    gameStarted = true;
+    statusText.textContent = "Level " + currentLevel + " - Game Running";
+
+    playSound(700, 0.2);
+}
+
 function createAircraft() {
     aircraft.length = 0;
 
-    aircraft.push({ x: 190, y: 170, angle: 0, color: "#f8fafc", parked: false });
-    aircraft.push({ x: 480, y: 170, angle: 0, color: "#fbbf24", parked: false });
-    aircraft.push({ x: 770, y: 170, angle: 0, color: "#fb7185", parked: false });
+    aircraft.push({
+        x: 190, y: 170, angle: 0,
+        color: "#f8fafc", parked: false
+    });
+
+    aircraft.push({
+        x: 480, y: 170, angle: 0,
+        color: "#fbbf24", parked: false
+    });
+
+    aircraft.push({
+        x: 770, y: 170, angle: 0,
+        color: "#fb7185", parked: false
+    });
 }
 
 function resetTraffic() {
@@ -217,27 +349,21 @@ function resetAircraftForLevel() {
     collisionMessageTime = 0;
 }
 
-function startGame() {
-    initializeAudio();
-
-    if (gameOver || gameCompleted) resetGame();
-
-    gameStarted = true;
-    statusText.textContent = "Level " + currentLevel + " - Game Running";
-}
-
 function resetGame() {
     currentLevel = 1;
     parkedCount = 0;
     timeLeft = levelTimes[0];
+
     gameOver = false;
     gameCompleted = false;
-    gameStarted = true;
+    gameStarted = false;
     lastTime = 0;
 
     resetAircraftForLevel();
-    statusText.textContent = "Level 1 - Game Running";
-    initializeAudio();
+
+    statusText.textContent = "Ready to start Level 1";
+    menu.style.display = "block";
+    instructions.style.display = "none";
 }
 
 document.addEventListener("keydown", function(e) {
@@ -247,7 +373,7 @@ document.addEventListener("keydown", function(e) {
         e.preventDefault();
     }
 
-    if (e.repeat) return;
+    if (e.repeat || !gameStarted) return;
 
     if (e.key.toLowerCase() === "h") {
         hookEnabled = !hookEnabled;
@@ -294,15 +420,13 @@ function findNearbyPlane() {
 }
 
 function toggleAircraftAttachment() {
-    if (gameOver || gameCompleted) return;
+    if (!gameStarted || gameOver || gameCompleted) return;
 
     if (attachedPlane) {
         const parked = tryParkAircraft(attachedPlane);
         attachedPlane = null;
 
-        if (!parked) {
-            playSound(300, 0.12);
-        }
+        if (!parked) playSound(300, 0.12);
         return;
     }
 
@@ -345,6 +469,7 @@ function checkLevelProgress() {
             currentLevel++;
             resetAircraftForLevel();
             timeLeft = levelTimes[currentLevel - 1];
+
             statusText.textContent =
                 "Level " + currentLevel + " - New aircraft ready!";
         } else {
@@ -403,8 +528,10 @@ function update(delta) {
         timeLeft = 0;
         gameOver = true;
         gameStarted = false;
+
         statusText.textContent = "Game Over! Click Restart Game.";
         playSound(180, 0.7);
+        updateEngineSound();
         return;
     }
 
@@ -463,10 +590,12 @@ function drawAirport() {
     ctx.strokeStyle = "#e2e8f0";
     ctx.lineWidth = 3;
     ctx.setLineDash([18, 14]);
+
     ctx.beginPath();
     ctx.moveTo(0, 270);
     ctx.lineTo(960, 270);
     ctx.stroke();
+
     ctx.setLineDash([]);
 
     ctx.fillStyle = "#334155";
@@ -501,8 +630,10 @@ function drawGate(x, y, label) {
 function drawParkingZone(x, y, label) {
     ctx.beginPath();
     ctx.arc(x, y, 75, 0, Math.PI * 2);
+
     ctx.fillStyle = "rgba(34,197,94,0.15)";
     ctx.fill();
+
     ctx.strokeStyle = "#22c55e";
     ctx.lineWidth = 3;
     ctx.stroke();
@@ -590,6 +721,7 @@ function drawTug() {
     if (attachedPlane) {
         ctx.strokeStyle = "#111827";
         ctx.lineWidth = 3;
+
         ctx.beginPath();
         ctx.moveTo(hook.x, hook.y);
         ctx.lineTo(attachedPlane.x, attachedPlane.y);
@@ -605,12 +737,14 @@ function drawHUD() {
 
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 16px Arial";
+
     ctx.fillText("LEVEL: " + currentLevel + " / 5", 25, 120);
     ctx.fillText("Parked: " + parkedCount + " / " + target, 25, 147);
     ctx.fillText("Time: " + Math.ceil(timeLeft) + " sec", 25, 174);
     ctx.fillText("Hook: " + (hookEnabled ? "ON" : "OFF"), 25, 201);
 
     ctx.font = "14px Arial";
+
     ctx.fillText(
         attachedPlane ? "Aircraft: Towing" : "Aircraft: Not attached",
         25, 228
@@ -622,6 +756,7 @@ function drawMessage(title, subtitle) {
     ctx.fillRect(220, 205, 520, 125);
 
     ctx.textAlign = "center";
+
     ctx.fillStyle = "#facc15";
     ctx.font = "bold 30px Arial";
     ctx.fillText(title, 480, 255);
@@ -629,14 +764,20 @@ function drawMessage(title, subtitle) {
     ctx.fillStyle = "#ffffff";
     ctx.font = "16px Arial";
     ctx.fillText(subtitle, 480, 290);
+
     ctx.textAlign = "left";
 }
 
 function draw() {
     drawAirport();
 
-    for (const vehicle of trafficVehicles) drawTrafficVehicle(vehicle);
-    for (const plane of aircraft) drawAircraft(plane);
+    for (const vehicle of trafficVehicles) {
+        drawTrafficVehicle(vehicle);
+    }
+
+    for (const plane of aircraft) {
+        drawAircraft(plane);
+    }
 
     drawTug();
     drawHUD();
@@ -651,6 +792,11 @@ function draw() {
 
     if (gameCompleted) {
         drawMessage("MISSION COMPLETED!", "You completed all 5 airport levels!");
+    }
+
+    if (!gameStarted && !gameOver && !gameCompleted) {
+        ctx.fillStyle = "rgba(15,23,42,0.55)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 }
 
